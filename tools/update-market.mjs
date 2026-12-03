@@ -956,7 +956,7 @@ async function tgPrices() {
     return;
   }
   fs.writeFileSync(TGPX_FILE, JSON.stringify({ v: 1, at: new Date(now).toISOString(), day: utc, bn, gt, ethbtc }));
-  log("tg prices:", syms.length, "Binance ·", Object.keys(gt).length, "Gate · ETH/BTC", ethbtc);
+  log("tg prices:", syms.length, "Binance (7 d for " + syms.filter((S) => bn[S][3] != null).length + ") ·", Object.keys(gt).length, "Gate · ETH/BTC", ethbtc);
 }
 async function tgStrength(all, order) {
   const today = Math.floor(Date.now() / DAY);

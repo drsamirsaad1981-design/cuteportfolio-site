@@ -1,0 +1,154 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+const SNAP_FILES = ["market.json", "top500.json", "etf.json", "macro.json", "alt.json", "btcday.json", "rainbow.json", "tgsig.json", "tgpx.json"];
+const WORKER = process.env.SNAP_WORKER || "https://samsam-analysis.dr-samir-saad-1981.workers.dev";
+const AUD = "cute-portfolio-snap";
+async function oidc(env = process.env, fetchFn = fetch) {
+  const u = env.ACTIONS_ID_TOKEN_REQUEST_URL, t = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  if (!u || !t) throw new Error("no OIDC (the workflow needs permissions: id-token: write)");
+  const r = await fetchFn(u + (u.includes("?") ? "&" : "?") + "audience=" + AUD, { headers: { authorization: "bearer " + t, accept: "application/json" } });
+  const j = r.ok ? await r.json() : null;
+  if (!j || !j.value) throw new Error("OIDC " + r.status);
+  return j.value;
+}
+function bundleP(dir) {
+  const d = path.join(dir, "p");
+  if (!fs.existsSync(d)) return null;
+  const out = {};
+  for (const f of fs.readdirSync(d).sort()) if (/^[a-z0-9_][a-z0-9._-]{0,99}\.json$/.test(f)) {
+    try {
+      out[f] = JSON.parse(fs.readFileSync(path.join(d, f), "utf8"));
+    } catch (_) {
+    }
+  }
+  return out["index.json"] ? out : null;
+}
+async function pullP(dir, { token, fetchFn = fetch, log = console.log } = {}) {
+  const d = path.join(dir, "p");
+  if (fs.existsSync(path.join(d, "index.json"))) {
+    log("pull p/: kept from the job's cache");
+    return 0;
+  }
+  try {
+    const r = await fetchFn(`${WORKER}/prices/p/_all.json`, { headers: { authorization: "Bearer " + token } });
+    const j = r.ok ? JSON.parse(await r.text()) : null;
+    let n = 0;
+    if (j && j["index.json"]) {
+      fs.mkdirSync(d, { recursive: true });
+      for (const [f, v] of Object.entries(j)) if (/^[a-z0-9_][a-z0-9._-]{0,99}\.json$/.test(f) && v && typeof v === "object") {
+        fs.writeFileSync(path.join(d, f), JSON.stringify(v));
+        n++;
+      }
+    }
+    log(`pull p/: ${r.status}${n ? " " + n + " files" : ""}`);
+    return n;
+  } catch (e) {
+    log(`pull p/: ${String(e && e.message).slice(0, 80)}`);
+    return 0;
+  }
+}
+async function pushP(dir, { token, fetchFn = fetch, log = console.log } = {}) {
+  const b = bundleP(dir);
+  if (!b) {
+    log("push p/: no files");
+    return false;
+  }
+  try {
+    const body = JSON.stringify(b);
+    const r = await fetchFn(`${WORKER}/prices/p/_all.json`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body });
+    log(`push p/: ${r.status} (${Object.keys(b).length} files, ${body.length} bytes)`);
+    return !!r.ok;
+  } catch (e) {
+    log(`push p/: ${String(e && e.message).slice(0, 80)}`);
+    return false;
+  }
+}
+async function pull(dir, { token, fetchFn = fetch, log = console.log } = {}) {
+  let n = 0;
+  for (const f of SNAP_FILES) {
+    const p = path.join(dir, "m", f);
+    if (fs.existsSync(p)) {
+      log(`pull ${f}: kept from the job's cache`);
+      continue;
+    }
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${f}`, { headers: { authorization: "Bearer " + token } });
+      const text = r.ok ? await r.text() : "";
+      if (text) {
+        JSON.parse(text);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, text);
+        n++;
+      }
+      log(`pull ${f}: ${r.status}${text ? " " + text.length + " bytes" : ""}`);
+    } catch (e) {
+      log(`pull ${f}: ${String(e && e.message).slice(0, 80)}`);
+    }
+  }
+  return n;
+}
+async function push(dir, { token, fetchFn = fetch, log = console.log, seen = null } = {}) {
+  let all = true, kept = {};
+  if (seen) try {
+    kept = JSON.parse(fs.readFileSync(seen, "utf8")) || {};
+  } catch (_) {
+    kept = {};
+  }
+  for (const f of SNAP_FILES) {
+    const p = path.join(dir, "m", f);
+    if (!fs.existsSync(p)) {
+      log(`push ${f}: no file`);
+      all = false;
+      continue;
+    }
+    const body = fs.readFileSync(p, "utf8"), h = crypto.createHash("sha256").update(body).digest("hex");
+    if (seen && kept[f] === h) {
+      log(`push ${f}: unchanged`);
+      continue;
+    }
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${f}`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body });
+      log(`push ${f}: ${r.status}`);
+      if (!r.ok) {
+        all = false;
+        delete kept[f];
+      } else kept[f] = h;
+    } catch (e) {
+      log(`push ${f}: ${String(e && e.message).slice(0, 80)}`);
+      all = false;
+      delete kept[f];
+    }
+  }
+  if (seen) try {
+    fs.writeFileSync(seen, JSON.stringify(kept));
+  } catch (_) {
+  }
+  return all;
+}
+if (import.meta.url === "file://" + process.argv[1]) {
+  const [mode, dir = "out", group = "m"] = process.argv.slice(2);
+  try {
+    const token = await oidc();
+    if (mode === "pull") {
+      await (group === "p" ? pullP : pull)(dir, { token });
+      process.exit(0);
+    }
+    if (mode === "push") process.exit(await (group === "p" ? pushP : push)(dir, { token, seen: process.env.SNAP_SEEN || null }) ? 0 : 1);
+    console.log("usage: snap-sync.mjs pull|push <dir> [m|p]");
+    process.exit(2);
+  } catch (e) {
+    console.log(String(e && e.message).slice(0, 120));
+    process.exit(mode === "pull" ? 0 : 1);
+  }
+}
+export {
+  SNAP_FILES,
+  WORKER,
+  bundleP,
+  oidc,
+  pull,
+  pullP,
+  push,
+  pushP
+};

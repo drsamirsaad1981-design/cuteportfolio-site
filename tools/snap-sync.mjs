@@ -126,25 +126,51 @@ async function push(dir, { token, fetchFn = fetch, log = console.log, seen = nul
   }
   return all;
 }
+async function alerts({ token, fetchFn = fetch, log = console.log } = {}) {
+  try {
+    const r = await fetchFn(`${WORKER}/alerts/run`, { method: "POST", headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(9e4) });
+    let j = null;
+    try {
+      j = JSON.parse(await r.text());
+    } catch (_) {
+    }
+    if (r.ok && j && j.ran === true) {
+      const kinds = Array.isArray(j.kinds) && j.kinds.length ? " (" + j.kinds.map((k) => String(k).replace(/[^a-z0-9]/gi, "").slice(0, 12)).join(", ") + ")" : "";
+      log(`alerts: ${+j.sent || 0} sent${j.failed ? `, ${+j.failed} failed` : ""}${kinds}${j.saved ? "" : " — memory not saved (the next run tries again)"}`);
+      return "ran";
+    }
+    if (r.status >= 400 && r.status < 500 || j && j.ran === false) {
+      log(`alerts: not run by the Worker (${r.status}${j && j.why ? " " + String(j.why).replace(/[^\w .:-]/g, "").slice(0, 60) : ""})`);
+      return "no";
+    }
+    log(`alerts: no clear answer from the Worker (${r.status})`);
+    return "unknown";
+  } catch (e) {
+    log(`alerts: ${String(e && e.message).slice(0, 80)}`);
+    return "unknown";
+  }
+}
 if (import.meta.url === "file://" + process.argv[1]) {
   const [mode, dir = "out", group = "m"] = process.argv.slice(2);
   try {
     const token = await oidc();
+    if (mode === "alerts") process.exit(await alerts({ token }) === "no" ? 3 : 0);
     if (mode === "pull") {
       await (group === "p" ? pullP : pull)(dir, { token });
       process.exit(0);
     }
     if (mode === "push") process.exit(await (group === "p" ? pushP : push)(dir, { token, seen: process.env.SNAP_SEEN || null }) ? 0 : 1);
-    console.log("usage: snap-sync.mjs pull|push <dir> [m|p]");
+    console.log("usage: snap-sync.mjs pull|push <dir> [m|p] · snap-sync.mjs alerts");
     process.exit(2);
   } catch (e) {
     console.log(String(e && e.message).slice(0, 120));
-    process.exit(mode === "pull" ? 0 : 1);
+    process.exit(mode === "pull" ? 0 : mode === "alerts" ? 3 : 1);
   }
 }
 export {
   SNAP_FILES,
   WORKER,
+  alerts,
   bundleP,
   oidc,
   pull,

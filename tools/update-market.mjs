@@ -929,6 +929,18 @@ async function tgPrices() {
     }
     await sleep(150);
   }
+  for (let i = 0; i < syms.length; i += 100) {
+    try {
+      const j = await get2(`${BN}/ticker?windowSize=7d&type=MINI&symbols=${encodeURIComponent(JSON.stringify(syms.slice(i, i + 100).map((x) => x + "USDT")))}`);
+      for (const t of Array.isArray(j) ? j : []) {
+        const S = String(t.symbol).slice(0, -4);
+        if (bn[S] && +t.openPrice > 0 && +t.lastPrice > 0) bn[S][3] = +((t.lastPrice / t.openPrice - 1) * 100).toFixed(2);
+      }
+    } catch (e) {
+      log("tg prices: 7d", e.message);
+    }
+    await sleep(150);
+  }
   const gt = {};
   try {
     for (const t of await get2(GATE_SPOT + "/tickers")) {

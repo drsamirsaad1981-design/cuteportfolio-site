@@ -1,0 +1,121 @@
+# The price job — it runs HERE, in the PUBLIC repo (cuteportfolio-site), since 4 Dec 2026 (backlog 5.6): a public repo's
+# Actions minutes are free. Written from the private repo's tools/public/workflows/ by "Publish site" — never edit it here.
+# Who starts it: the schedule below, and the Worker's "run it now" request every half hour (JOB_HOME in tools/worker/snap.mjs).
+# The Worker accepts this file's token only: this repo by name AND GitHub's number for it, main, prices.yml.
+# Its secrets: CMC_API_KEY, METALCHARTS_KEY, SOSO_API_KEY, and SNAP_CACHE_KEY — any long random text: the job's private
+#   state (CoinMarketCap's and the exchanges' numbers) is kept in the Actions cache, and in a PUBLIC repo a pull request
+#   from a fork can read the base branch's caches — so the state is kept ENCRYPTED with this key (a fork's run gets no secrets).
+# Settings → Actions → General → "Fork pull request workflows": approval required for ALL outside collaborators.
+# What differs from the job the private repo ran, and why:
+#   · the logs of a public repo are public: every number the data steps print is masked (#) — CoinMarketCap's terms do not
+#     let its numbers be handed out apart from our product
+#   · the `prices` branch is this repo's own: only the public files are ever added (links, idmap, mvrv) — no deploy key, no mirror
+#   · no Telegram step: the bot sends the owner's alerts; the job only asks the Worker (GitHub's OIDC token, no secret)
+# A rollback: the private repo's prices.yml still answers workflow_dispatch; put JOB_HOME back and take this file out.
+name: Price history
+on:
+  schedule:
+    - cron: '7,37 * * * *'       # twice an hour — GitHub sometimes runs scheduled jobs late or skips one
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write   # GitHub's own signed token for the Worker (snap-sync.mjs) — no secret is stored for it
+concurrency:
+  group: price-history
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash     # (with pipefail: a masked step still fails when its script fails)
+env:
+  MASK: 's/[0-9]+([.,][0-9]+)*/#/g'
+  STATE: out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/tgsig.json out/m/tgpx.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
+jobs:
+  update:
+    if: github.repository == 'drsamirsaad1981-design/cuteportfolio-site' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Open the prices branch
+        run: |
+          if git ls-remote --exit-code --heads origin prices >/dev/null; then
+            git fetch -q --depth=1 origin prices
+            git worktree add -q -B prices out FETCH_HEAD
+          else
+            git worktree add -q --detach out HEAD
+            cd out && git checkout -q --orphan prices && git rm -rfq . && git clean -fdq
+          fi
+      - name: Restore the job's private state (encrypted)
+        uses: actions/cache/restore@v4
+        with:
+          path: state.enc
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+      - name: …open it
+        env:
+          SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
+        run: |
+          if [ -z "$SNAP_CACHE_KEY" ]; then echo "::error::SNAP_CACHE_KEY is not set — the job's private state cannot be kept"; exit 1; fi
+          if [ -f state.enc ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in state.enc | tar -xz || echo "the kept state could not be opened — starting from the Worker's copy"; fi
+          rm -f state.enc
+      - name: …and what it lacked, from the Worker
+        run: node tools/snap-sync.mjs pull out m && node tools/snap-sync.mjs pull out p
+        continue-on-error: true
+      - name: Bitcoin rainbow
+        run: node tools/update-rainbow.mjs out 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+      - name: MVRV, the dollar index, BTC funding
+        run: node tools/update-macro.mjs out 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+      - name: Market snapshot
+        run: node tools/update-market.mjs out 2>&1 | sed -E "$MASK"
+        env:
+          METALCHARTS_KEY: ${{ secrets.METALCHARTS_KEY }}
+          CMC_API_KEY: ${{ secrets.CMC_API_KEY }}
+        continue-on-error: true
+      - name: ETF flows
+        run: node tools/update-etf.mjs out 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+        env:
+          SOSO_API_KEY: ${{ secrets.SOSO_API_KEY }}
+      - name: Update prices
+        run: node tools/update-prices.mjs out 2>&1 | sed -E "$MASK"
+        env:
+          CMC_API_KEY: ${{ secrets.CMC_API_KEY }}
+      # the private files go to the Worker (file names, sizes and status codes only); the branch gets the public ones — by name
+      - name: Save
+        run: |
+          cd out
+          SNAP_SEEN=../.snap-pushed.json node ../tools/snap-sync.mjs push . m || true
+          node ../tools/snap-sync.mjs push . p || true
+          git config user.name "price-history-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'Public files of the Cute Portfolio price job — written by .github/workflows/prices.yml on main. Do not edit.\n' > README.md
+          git add -f README.md
+          for f in links idmap mvrv; do if [ -f m/$f.json ]; then git add -f m/$f.json; fi; done
+          if git ls-files | grep -vE '^(README\.md|m/(links|idmap|mvrv)\.json)$' | grep -q .; then echo "::error::a file that is not public is tracked on the prices branch — nothing pushed"; exit 1; fi
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          if git rev-parse -q --verify HEAD >/dev/null; then git commit -q --amend -m "Prices $(date -u +%FT%H:%MZ)"; else git commit -q -m "Prices $(date -u +%FT%H:%MZ)"; fi
+          git push -q -f origin prices
+      - name: Keep the job's private state (encrypted)
+        if: always()
+        continue-on-error: true
+        env:
+          SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
+        run: |
+          if [ -z "$SNAP_CACHE_KEY" ]; then exit 0; fi
+          tar -cz --ignore-failed-read $STATE 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out state.enc
+      - name: …in the cache
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: state.enc
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+      # 🔔 the owner's Telegram alerts are sent by the bot: the job only asks the Worker (counts and kinds in the log)
+      - name: Telegram alerts (sent by the bot)
+        continue-on-error: true
+        run: node tools/snap-sync.mjs alerts

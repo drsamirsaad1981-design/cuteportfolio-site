@@ -963,6 +963,20 @@ async function tgPrices() {
   } catch (e) {
     log("tg prices: Gate", e.message);
   }
+  const mid = Math.floor(now / DAY) * DAY / 1e3, gOnly = [...new Set(Object.values(appCoins()))].filter((S) => gt[S]).slice(0, 60);
+  let gc = 0;
+  for (const S of gOnly) {
+    try {
+      const k = await get2(`${GATE_SPOT}/candlesticks?currency_pair=${S}_USDT&interval=1d&limit=1`), c = Array.isArray(k) && k[k.length - 1];
+      if (c && +c[0] === mid && +c[5] > 0) {
+        gt[S][2] = r6(c[5]);
+        gc++;
+      }
+    } catch (_) {
+    }
+    await sleep(120);
+  }
+  if (gOnly.length) log("tg prices: Gate 00:00 close for", gc, "of", gOnly.length, "app coins");
   if (syms.length < 100) {
     log("tg prices: Binance gave", syms.length, "pairs — the last file stays");
     return;

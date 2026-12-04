@@ -910,10 +910,22 @@ async function tgPrices() {
     return r.json();
   };
   const day = await get2(BN + "/ticker/24hr?type=MINI"), bn = {}, now = Date.now(), r6 = (x) => +(+x).toPrecision(6);
+  let trading = null, out = 0;
+  try {
+    const ex = await get2(BN + "/exchangeInfo"), sy = ex && Array.isArray(ex.symbols) ? ex.symbols : [];
+    if (sy.length > 100) trading = new Set(sy.filter((x) => x.status === "TRADING").map((x) => x.symbol));
+    else log("tg prices: exchangeInfo gave", sy.length, "symbols");
+  } catch (e) {
+    log("tg prices: exchangeInfo", e.message);
+  }
   let ethbtc = null;
   for (const t of Array.isArray(day) ? day : []) {
     if (t.symbol === "ETHBTC" && +t.lastPrice > 0) ethbtc = r6(t.lastPrice);
     if (!/USDT$/.test(t.symbol) || !(+t.lastPrice > 0) || !(+t.volume > 0)) continue;
+    if (trading ? !trading.has(t.symbol) : +t.closeTime > 0 && now - t.closeTime > 6 * 36e5) {
+      out++;
+      continue;
+    }
     bn[t.symbol.slice(0, -4)] = [r6(t.lastPrice), +t.openPrice > 0 ? +((t.lastPrice / t.openPrice - 1) * 100).toFixed(2) : null, null];
   }
   const syms = Object.keys(bn), utc = new Date(now).toISOString().slice(0, 10);
@@ -956,7 +968,7 @@ async function tgPrices() {
     return;
   }
   fs.writeFileSync(TGPX_FILE, JSON.stringify({ v: 1, at: new Date(now).toISOString(), day: utc, bn, gt, ethbtc }));
-  log("tg prices:", syms.length, "Binance (7 d for " + syms.filter((S) => bn[S][3] != null).length + ") ·", Object.keys(gt).length, "Gate · ETH/BTC", ethbtc);
+  log("tg prices:", syms.length, "Binance (7 d for " + syms.filter((S) => bn[S][3] != null).length + "; " + out + " not trading left out" + (trading ? "" : ", by their last update — no exchangeInfo") + ") ·", Object.keys(gt).length, "Gate · ETH/BTC", ethbtc);
 }
 async function tgStrength(all, order) {
   const today = Math.floor(Date.now() / DAY);

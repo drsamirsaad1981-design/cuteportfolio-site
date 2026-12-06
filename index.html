@@ -32,24 +32,24 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 
-<script src="samsam-lang.js?v=202612070009"></script>
-<script src="samsam-ar.js?v=202612070009"></script>
-<script src="samsam-ui.js?v=202612070009"></script>
-<script src="samsam-hints.js?v=202612070009"></script>
-<script src="samsam-arhints.js?v=202612070009"></script>
-<script src="samsam-vault.js?v=202612070009"></script>
-<script src="samsam-labels.js?v=202612070009"></script>
-<script src="samsam-taxonomy.js?v=202612070009"></script>
-<script src="samsam-coins.js?v=202612070009"></script>
-<script src="samsam-dropdown.js?v=202612070009"></script>
-<script src="samsam-add.js?v=202612070009"></script>
-<script src="samsam-chart.js?v=202612070009"></script>
-<script src="samsam-market.js?v=202612070009"></script>
-<script src="samsam-import.js?v=202612070009"></script>
-<script src="samsam-wallets.js?v=202612070009"></script>
-<script src="samsam-cash.js?v=202612070009"></script>
-<script src="samsam-rewards.js?v=202612070009"></script>
-<script src="samsam-settings.js?v=202612070009"></script>
+<script src="samsam-lang.js?v=202612070159"></script>
+<script src="samsam-ar.js?v=202612070159"></script>
+<script src="samsam-ui.js?v=202612070159"></script>
+<script src="samsam-hints.js?v=202612070159"></script>
+<script src="samsam-arhints.js?v=202612070159"></script>
+<script src="samsam-vault.js?v=202612070159"></script>
+<script src="samsam-labels.js?v=202612070159"></script>
+<script src="samsam-taxonomy.js?v=202612070159"></script>
+<script src="samsam-coins.js?v=202612070159"></script>
+<script src="samsam-dropdown.js?v=202612070159"></script>
+<script src="samsam-add.js?v=202612070159"></script>
+<script src="samsam-chart.js?v=202612070159"></script>
+<script src="samsam-market.js?v=202612070159"></script>
+<script src="samsam-import.js?v=202612070159"></script>
+<script src="samsam-wallets.js?v=202612070159"></script>
+<script src="samsam-cash.js?v=202612070159"></script>
+<script src="samsam-rewards.js?v=202612070159"></script>
+<script src="samsam-settings.js?v=202612070159"></script>
 
 
 
@@ -59,14 +59,14 @@
 
 <link rel="stylesheet" href="fonts/app.css">
 
-<link rel="stylesheet" href="samsam-home.css?v=202612070009">
+<link rel="stylesheet" href="samsam-home.css?v=202612070159">
 </head>
 <body>
 <div id="cpSplash" role="status" aria-live="polite" aria-label="Loading Cute Portfolio" style="position:fixed;inset:0;z-index:100200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0e1a;color:#e5e7eb;font-family:var(--cp-font);transition:opacity .35s ease,visibility .35s">
   <svg class="cp-splash-mark" viewBox="0 0 512 512" width="84" height="84" aria-hidden="true"><g fill="none" stroke-width="64"><path d="M260.4,106.1 A150,150 0 0 1 320.0,391.7" stroke="#f7931a"/><path d="M302.2,398.6 A150,150 0 0 1 106.5,292.9" stroke="#a78bfa"/><path d="M104.4,273.7 A150,150 0 0 1 242.9,106.6" stroke="#2dd4bf"/></g><path d="M256,300 C222,265 208,230 238,213 C248,208 254,212 256,218 C258,212 264,208 274,213 C304,230 290,265 256,300 Z" fill="#fbbf24"/></svg>
-  <div style="font-weight:700;font-size:1.25rem;letter-spacing:.01em">Cute Portfolio</div>
+  <div style="font-weight:700;font-size:var(--fs-20);letter-spacing:.01em">Cute Portfolio</div>
   <div class="cp-splash-bar" aria-hidden="true"><span></span></div>
-  <div id="cpSplashMsg" style="font-size:.82rem;color:#94a3b8;min-height:1.2em">Loading your portfolio…</div>
+  <div id="cpSplashMsg" style="font-size:var(--fs-13);color:#94a3b8;min-height:1.2em">Loading your portfolio…</div>
 </div>
 <style>[data-theme=light] #cpSplash{background:#f8fafc!important;color:#0f172a!important}#cpSplash.hide{opacity:0;visibility:hidden;pointer-events:none}.cp-splash-mark{animation:cpPulse 1.6s ease-in-out infinite;filter:drop-shadow(0 10px 24px rgba(247,147,26,.18))}.cp-splash-bar{width:140px;height:4px;border-radius:4px;background:#94a3b833;overflow:hidden}.cp-splash-bar span{display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,#f7931a,#a78bfa);animation:cpSlide 1.1s ease-in-out infinite}@keyframes cpPulse{0%,to{transform:scale(1)}50%{transform:scale(1.06)}}@keyframes cpSlide{0%{transform:translate(-110%)}to{transform:translate(260%)}}@media (prefers-reduced-motion: reduce){.cp-splash-mark,.cp-splash-bar span{animation:none}}@media print{#cpSplash{display:none!important}}</style>
 <script>window.CPSplash={hide:function(){var i=document.getElementById("cpSplash");i&&!i.classList.contains("hide")&&(i.classList.add("hide"),setTimeout(function(){i.style.display="none"},400))}},setTimeout(function(){window.CPSplash.hide()},15e3);</script>
@@ -327,8 +327,8 @@
 <div class="modal-overlay" id="removeModal">
   <div class="modal" style="max-width:360px">
     <h2 style="color:var(--red,#ef4444)"><span data-ic="trash"></span>Remove Coin</h2>
-    <p style="font-size:0.88rem;margin:10px 0 6px">Remove <strong id="rmSym" style="color:var(--accent)"></strong> from your active portfolio?</p>
-    <p id="rmInfo" style="font-size:0.78rem;color:var(--fg2);line-height:1.55"></p>
+    <p style="font-size:var(--fs-14);margin:10px 0 6px">Remove <strong id="rmSym" style="color:var(--accent)"></strong> from your active portfolio?</p>
+    <p id="rmInfo" style="font-size:var(--fs-12);color:var(--fg2);line-height:1.55"></p>
     <div style="display:flex;gap:8px;margin-top:16px;">
       <button class="btn btn-primary" onclick="confirmRemove()" style="background:linear-gradient(135deg,#dc2626,#b91c1c)"><span data-ic="trash"></span>Remove</button>
       <button class="btn btn-secondary" onclick="closeRemove()">Cancel</button>
@@ -339,13 +339,13 @@
 
 <div class="modal-overlay" id="analysisModal">
   <div class="modal">
-    <h2><span data-ic="bot"></span>AI Analysis Report — <span class="ai-ttl" style="font-size:0.85em;white-space:nowrap">Claude AI</span></h2>
+    <h2><span data-ic="bot"></span>AI Analysis Report — <span class="ai-ttl" style="font-size:var(--fs-14);white-space:nowrap">Claude AI</span></h2>
     <div class="analysis-toolbar">
       <button class="analysis-lang-btn active" id="langEnBtn" onclick="setAnalysisLang('en')"><span data-ic="globe"></span>English</button>
       <button class="analysis-lang-btn" id="langArBtn" onclick="setAnalysisLang('ar')"><span data-ic="globe"></span>العربية</button>
       <div style="flex:1"></div>
-      <button class="btn-analysis" id="aiFreeBtn" onclick="renderAiStart()" style="font-size:0.75rem;padding:4px 10px" title="Free: make the report in the Claude app, then paste it here"><span data-ic="sparkles"></span>Free</button>
-      <button class="btn-analysis" id="regenBtn" onclick="runAnalysis()" style="font-size:0.75rem;padding:4px 10px" title="Write the report here again (uses your API credit)" aria-label="Regenerate"><span data-ic="refresh"></span><span class="ai-lbl">Regenerate</span></button>
+      <button class="btn-analysis" id="aiFreeBtn" onclick="renderAiStart()" style="font-size:var(--fs-12);padding:4px 10px" title="Free: make the report in the Claude app, then paste it here"><span data-ic="sparkles"></span>Free</button>
+      <button class="btn-analysis" id="regenBtn" onclick="runAnalysis()" style="font-size:var(--fs-12);padding:4px 10px" title="Write the report here again (uses your API credit)" aria-label="Regenerate"><span data-ic="refresh"></span><span class="ai-lbl">Regenerate</span></button>
     </div>
     <div class="analysis-body" id="analysisBody">
       
@@ -374,11 +374,11 @@
 
 
 
-<script type="module" src="samsam-cloud.js?v=202612070009"></script>
-<script src="samsam-home.js?v=202612070009"></script>
-<script src="samsam-analysis.js?v=202612070009"></script>
-<script src="samsam-coinpage.js?v=202612070009"></script>
-<script src="samsam-hchart.js?v=202612070009"></script>
+<script type="module" src="samsam-cloud.js?v=202612070159"></script>
+<script src="samsam-home.js?v=202612070159"></script>
+<script src="samsam-analysis.js?v=202612070159"></script>
+<script src="samsam-coinpage.js?v=202612070159"></script>
+<script src="samsam-hchart.js?v=202612070159"></script>
 
 
 <div class="mini-bar" id="miniBar" aria-hidden="true">
@@ -388,7 +388,7 @@
     <span class="mini-vals"><span class="mini-total" id="miniTotal">—</span><span class="mini-pnl" id="miniPnl"></span></span>
   </button>
 </div>
-<style>.mini-bar{position:fixed;top:0;left:0;right:0;z-index:70;pointer-events:none;opacity:0;transform:translateY(-100%);transition:transform .22s ease,opacity .22s ease;padding-top:env(safe-area-inset-top,0px);background:color-mix(in srgb,var(--bg2) 82%,transparent);-webkit-backdrop-filter:saturate(1.6) blur(16px);backdrop-filter:saturate(1.6) blur(16px);border-bottom:1px solid var(--border);box-shadow:0 6px 18px #02061724}.mini-bar.show{opacity:1;transform:none;pointer-events:auto}.mini-in{display:flex;align-items:center;gap:10px;width:100%;max-width:1232px;margin:0 auto;box-sizing:border-box;padding:9px max(var(--gut, 16px),env(safe-area-inset-right,0px)) 9px max(var(--gut, 16px),env(safe-area-inset-left,0px));border:none;background:none;color:var(--fg);font:inherit;cursor:pointer;text-align:start}.mini-in img{flex-shrink:0}.mini-name{font-weight:700;font-size:1rem;letter-spacing:-.01em;white-space:nowrap}.mini-vals{margin-inline-start:auto;display:flex;flex-direction:column;align-items:flex-end;line-height:1.15;font-variant-numeric:tabular-nums}.mini-total{font-weight:700;font-size:.98rem}.mini-pnl{font-size:.72rem;font-weight:700}.mini-pnl.pos{color:var(--green)}.mini-pnl.neg{color:var(--red)}@media (max-width: 360px){.mini-name{font-size:.92rem}}@media (prefers-reduced-motion: reduce){.mini-bar{transition:none}}@media print{.mini-bar,.bl-overlay{display:none!important}}.bl-overlay{position:fixed;inset:0;z-index:100148;display:none;align-items:center;justify-content:center;padding:16px;background:#0206179e}.bl-overlay.show{display:flex}.bl-card{width:min(420px,100%);max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--card-solid, var(--bg2));color:var(--fg);border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:0 22px 50px #00000073}.bl-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}.bl-head h3{flex:1;margin:0;font-size:1.02rem;font-weight:700}.bl-x{width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:none;color:inherit;font-size:1.1rem;cursor:pointer}.bl-lead{margin:0 0 14px;font-size:.84rem;color:var(--fg2);line-height:1.5}.bl-field{display:block;margin-bottom:12px}.bl-field>span{display:block;font-size:.74rem;font-weight:700;color:var(--fg2);text-transform:none;letter-spacing:.01em;margin-bottom:5px}.bl-field input{width:100%;box-sizing:border-box;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--fg);font:inherit;font-size:1rem}.bl-field input:focus{outline:none;border-color:#7c3aed}.bl-field>.sg-num,.sg-num{display:flex;align-items:center;height:44px;margin:0;font-size:1rem;color:var(--fg);border-radius:10px;border:1px solid var(--border);background:var(--bg3)}.sg-num:focus-within{border-color:#7c3aed}.sg-num b{padding:0 2px 0 14px;font-size:1.1rem;font-weight:700;color:var(--red,#f87171)}.sg-num i{padding:0 14px 0 4px;font-style:normal;font-weight:700;color:var(--fg2)}.bl-field .sg-num input{border:none;background:transparent;height:42px;padding:0 4px;flex:1;min-width:0}.bl-src{display:block;margin-top:5px;font-size:.74rem;color:var(--fg2);min-height:1.2em}.bl-src.err{color:var(--red)}.bl-prev{border-radius:12px;background:#94a3b814;border:1px solid var(--border);padding:10px 12px;font-size:.82rem;line-height:1.55;margin-bottom:4px}.bl-prev b{font-variant-numeric:tabular-nums}.bl-prev .bl-same{color:var(--fg2)}.bl-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.bl-acts button{height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--fg);font:inherit;font-weight:700;cursor:pointer}.bl-acts .bl-save{background:linear-gradient(135deg,#7c3aed,#6d28d9);border-color:#6d28d9;color:#fff}.bl-acts .bl-save:disabled{opacity:.5;cursor:default}.bl-mine{display:flex;align-items:center;gap:8px;width:100%;margin:-4px 0 12px;padding:9px 12px;border-radius:10px;border:1px dashed rgba(167,139,250,.55);background:#7c3aed14;color:var(--fg);font:inherit;font-size:.82rem;font-weight:700;text-align:start;cursor:pointer}.bl-mine b{color:#a78bfa;font-variant-numeric:tabular-nums}.bl-mine[aria-pressed=true]{border-style:solid;background:#7c3aed29}.bl-reset{display:block;margin:10px auto 0;border:none;background:none;color:#a78bfa;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}</style>
+<style>.mini-bar{position:fixed;top:0;left:0;right:0;z-index:70;pointer-events:none;opacity:0;transform:translateY(-100%);transition:transform .22s ease,opacity .22s ease;padding-top:env(safe-area-inset-top,0px);background:color-mix(in srgb,var(--bg2) 82%,transparent);-webkit-backdrop-filter:saturate(1.6) blur(16px);backdrop-filter:saturate(1.6) blur(16px);border-bottom:1px solid var(--border);box-shadow:0 6px 18px #02061724}.mini-bar.show{opacity:1;transform:none;pointer-events:auto}.mini-in{display:flex;align-items:center;gap:10px;width:100%;max-width:1232px;margin:0 auto;box-sizing:border-box;padding:9px max(var(--gut, 16px),env(safe-area-inset-right,0px)) 9px max(var(--gut, 16px),env(safe-area-inset-left,0px));border:none;background:none;color:var(--fg);font:inherit;cursor:pointer;text-align:start}.mini-in img{flex-shrink:0}.mini-name{font-weight:700;font-size:var(--fs-16);letter-spacing:-.01em;white-space:nowrap}.mini-vals{margin-inline-start:auto;display:flex;flex-direction:column;align-items:flex-end;line-height:1.15;font-variant-numeric:tabular-nums}.mini-total{font-weight:700;font-size:var(--fs-16)}.mini-pnl{font-size:var(--fs-12);font-weight:700}.mini-pnl.pos{color:var(--green)}.mini-pnl.neg{color:var(--red)}@media (max-width: 360px){.mini-name{font-size:var(--fs-15)}}@media (prefers-reduced-motion: reduce){.mini-bar{transition:none}}@media print{.mini-bar,.bl-overlay{display:none!important}}.bl-overlay{position:fixed;inset:0;z-index:100148;display:none;align-items:center;justify-content:center;padding:16px;background:#0206179e}.bl-overlay.show{display:flex}.bl-card{width:min(420px,100%);max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--card-solid, var(--bg2));color:var(--fg);border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:0 22px 50px #00000073}.bl-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}.bl-head h3{flex:1;margin:0;font-size:var(--fs-16);font-weight:700}.bl-x{width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:none;color:inherit;font-size:var(--fs-18);cursor:pointer}.bl-lead{margin:0 0 14px;font-size:var(--fs-13);color:var(--fg2);line-height:1.5}.bl-field{display:block;margin-bottom:12px}.bl-field>span{display:block;font-size:var(--fs-12);font-weight:700;color:var(--fg2);text-transform:none;letter-spacing:.01em;margin-bottom:5px}.bl-field input{width:100%;box-sizing:border-box;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--fg);font:inherit;font-size:var(--fs-16)}.bl-field input:focus{outline:none;border-color:#7c3aed}.bl-field>.sg-num,.sg-num{display:flex;align-items:center;height:44px;margin:0;font-size:var(--fs-16);color:var(--fg);border-radius:10px;border:1px solid var(--border);background:var(--bg3)}.sg-num:focus-within{border-color:#7c3aed}.sg-num b{padding:0 2px 0 14px;font-size:var(--fs-18);font-weight:700;color:var(--red,#f87171)}.sg-num i{padding:0 14px 0 4px;font-style:normal;font-weight:700;color:var(--fg2)}.bl-field .sg-num input{border:none;background:transparent;height:42px;padding:0 4px;flex:1;min-width:0}.bl-src{display:block;margin-top:5px;font-size:var(--fs-12);color:var(--fg2);min-height:1.2em}.bl-src.err{color:var(--red)}.bl-prev{border-radius:12px;background:#94a3b814;border:1px solid var(--border);padding:10px 12px;font-size:var(--fs-13);line-height:1.55;margin-bottom:4px}.bl-prev b{font-variant-numeric:tabular-nums}.bl-prev .bl-same{color:var(--fg2)}.bl-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.bl-acts button{height:44px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--fg);font:inherit;font-weight:700;cursor:pointer}.bl-acts .bl-save{background:linear-gradient(135deg,#7c3aed,#6d28d9);border-color:#6d28d9;color:#fff}.bl-acts .bl-save:disabled{opacity:.5;cursor:default}.bl-mine{display:flex;align-items:center;gap:8px;width:100%;margin:-4px 0 12px;padding:9px 12px;border-radius:10px;border:1px dashed rgba(167,139,250,.55);background:#7c3aed14;color:var(--fg);font:inherit;font-size:var(--fs-13);font-weight:700;text-align:start;cursor:pointer}.bl-mine b{color:#a78bfa;font-variant-numeric:tabular-nums}.bl-mine[aria-pressed=true]{border-style:solid;background:#7c3aed29}.bl-reset{display:block;margin:10px auto 0;border:none;background:none;color:#a78bfa;font:inherit;font-size:var(--fs-13);font-weight:700;cursor:pointer}</style>
 <div class="bl-overlay" id="blModal" role="dialog" aria-modal="true" aria-labelledby="blTitle">
   <div class="bl-card">
     <div class="bl-head"><img src="./logo-mark.svg?v=1" alt="" width="26" height="26"><h3 id="blTitle">Baseline Date</h3><button type="button" class="cp-hint" data-hint="baseline"></button><button type="button" class="bl-x" onclick="closeBaselineEdit()" aria-label="Close">×</button></div>
@@ -422,12 +422,12 @@
 
 <div id="cpViews"></div>
 <style>#cpViews{position:fixed;left:0;right:0;top:0;bottom:calc(62px + env(safe-area-inset-bottom,0px));z-index:9000;visibility:hidden;pointer-events:none;background:#0a0e1a}#cpViews.on{visibility:visible;pointer-events:auto}#cpViews iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;background:transparent}#cpViews iframe.on{visibility:visible}[data-theme=light] #cpViews{background:#f8fafc}html.view-open,html.view-open body{overflow:hidden!important}@media (min-width: 1024px){#cpViews{bottom:0}}@media print{#cpViews{display:none!important}}</style>
-<script src="samsam-shell.js?v=202612070009"></script>
-<script src="samsam-edits.js?v=202612070009"></script>
+<script src="samsam-shell.js?v=202612070159"></script>
+<script src="samsam-edits.js?v=202612070159"></script>
 
 
 <div id="holdingsOverlay" style="display:none;position:fixed;inset:0;z-index:9999;flex-direction:column;overflow-y:auto;background:var(--bg)">
-  <link rel="stylesheet" href="samsam-holdings.css?v=202612070009">
+  <link rel="stylesheet" href="samsam-holdings.css?v=202612070159">
 
   
   <header class="cp-head hov-navbar">

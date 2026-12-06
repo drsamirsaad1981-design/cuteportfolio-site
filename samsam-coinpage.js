@@ -15,7 +15,7 @@ let _histSym=null;function openHistory(e){_histSym=e,document.getElementById("hi
       </div>`}if(n.type==="adjust"){const h=[];return n.setQty!=null&&h.push(`${SAMSAM_LABELS.AMOUNT} set to <strong>${r(+n.setQty)} ${n.sym}</strong>`),n.setAvg!=null&&h.push(`${SAMSAM_LABELS.AVG_BUY_PRICE} set to <strong>${SamsamFmt.price(+n.setAvg)}</strong>`),`<div class="tx-row tx-adjust">
         <div class="tx-details"><span class="tx-type-badge">${SamsamUI.icon("pencil")} Edit</span><div>${h.join(" · ")}</div>${m}</div>
         <button class="tx-delete-btn" onclick="deleteTx('${n.id}')">${SamsamUI.ic("trash")}Delete</button>
-      </div>`}const $=n.type==="buy",y=$?null:o[n.id]?o[n.id].realized:null,q=y!=null?`<div style="font-size:0.72rem;margin-top:2px;color:${y>=0?"var(--green,#22c55e)":"var(--red,#ef4444)"}">${y>=0?"Profit":"Loss"}: ${y>=0?"+":"−"}${SamsamFmt.usd(Math.abs(y))}</div>`:"";return`<div class="tx-row tx-${n.type}">
+      </div>`}const $=n.type==="buy",y=$?null:o[n.id]?o[n.id].realized:null,q=y!=null?`<div style="font-size:var(--fs-12);margin-top:2px;color:${y>=0?"var(--green,#22c55e)":"var(--red,#ef4444)"}">${y>=0?"Profit":"Loss"}: ${y>=0?"+":"−"}${SamsamFmt.usd(Math.abs(y))}</div>`:"";return`<div class="tx-row tx-${n.type}">
       <div class="tx-details">
         <span class="tx-type-badge">${$?SamsamUI.dot("green")+"Buy":SamsamUI.dot("red")+"Sell"}</span>
         <div><strong>${r(n.qty)} ${n.sym}</strong> @ <strong>$${n.price.toFixed(4)}</strong> = <strong>${SamsamFmt.usd((n.total??n.qty*n.price)+($?1:-1)*(+n.feeUsd||0))}</strong>${+n.feeUsd?` <small>(${$?"incl.":"after"} fee ${SamsamFmt.usd(+n.feeUsd)})</small>`:""}${$&&+n.fee?` <small>· fee ${r(+n.fee)} ${n.sym} → ${r(n.qty-n.fee)} arrived</small>`:""}</div>

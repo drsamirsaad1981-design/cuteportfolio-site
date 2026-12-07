@@ -32,24 +32,24 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 
-<script src="samsam-lang.js?v=202612071241"></script>
-<script src="samsam-ar.js?v=202612071241"></script>
-<script src="samsam-ui.js?v=202612071241"></script>
-<script src="samsam-hints.js?v=202612071241"></script>
-<script src="samsam-arhints.js?v=202612071241"></script>
-<script src="samsam-vault.js?v=202612071241"></script>
-<script src="samsam-labels.js?v=202612071241"></script>
-<script src="samsam-taxonomy.js?v=202612071241"></script>
-<script src="samsam-coins.js?v=202612071241"></script>
-<script src="samsam-dropdown.js?v=202612071241"></script>
-<script src="samsam-add.js?v=202612071241"></script>
-<script src="samsam-chart.js?v=202612071241"></script>
-<script src="samsam-market.js?v=202612071241"></script>
-<script src="samsam-import.js?v=202612071241"></script>
-<script src="samsam-wallets.js?v=202612071241"></script>
-<script src="samsam-cash.js?v=202612071241"></script>
-<script src="samsam-rewards.js?v=202612071241"></script>
-<script src="samsam-settings.js?v=202612071241"></script>
+<script src="samsam-lang.js?v=202612071459"></script>
+<script src="samsam-ar.js?v=202612071459"></script>
+<script src="samsam-ui.js?v=202612071459"></script>
+<script src="samsam-hints.js?v=202612071459"></script>
+<script src="samsam-arhints.js?v=202612071459"></script>
+<script src="samsam-vault.js?v=202612071459"></script>
+<script src="samsam-labels.js?v=202612071459"></script>
+<script src="samsam-taxonomy.js?v=202612071459"></script>
+<script src="samsam-coins.js?v=202612071459"></script>
+<script src="samsam-dropdown.js?v=202612071459"></script>
+<script src="samsam-add.js?v=202612071459"></script>
+<script src="samsam-chart.js?v=202612071459"></script>
+<script src="samsam-market.js?v=202612071459"></script>
+<script src="samsam-import.js?v=202612071459"></script>
+<script src="samsam-wallets.js?v=202612071459"></script>
+<script src="samsam-cash.js?v=202612071459"></script>
+<script src="samsam-rewards.js?v=202612071459"></script>
+<script src="samsam-settings.js?v=202612071459"></script>
 
 
 
@@ -59,7 +59,7 @@
 
 <link rel="stylesheet" href="fonts/app.css">
 
-<link rel="stylesheet" href="samsam-home.css?v=202612071241">
+<link rel="stylesheet" href="samsam-home.css?v=202612071459">
 </head>
 <body>
 <div id="cpSplash" role="status" aria-live="polite" aria-label="Loading Cute Portfolio" style="position:fixed;inset:0;z-index:100200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0e1a;color:#e5e7eb;font-family:var(--cp-font);transition:opacity .35s ease,visibility .35s">
@@ -106,7 +106,7 @@
   </div>
   
   <div class="nw-card" id="netWorthCard" data-no-tr hidden>
-    <div class="nw-top"><span class="nw-k">💼 <span id="nwLbl">Net worth</span></span><b class="nw-v" id="nwUsd">$—.——</b></div>
+    <div class="nw-top"><span class="nw-k"><span class="nw-ic" data-ic="wallet" aria-hidden="true"></span><span id="nwLbl">Net worth</span></span><b class="nw-v" id="nwUsd">$—.——</b></div>
     <div class="nw-bar" id="nwBar" aria-hidden="true"></div>
     <div class="nw-legend" id="nwLegend"></div>
     <div class="nw-foot" id="nwPfTxt">—</div>
@@ -115,7 +115,7 @@
   <div class="header-stats">
     <div class="stat-card">
       <div class="stat-label">Total Portfolio<button type="button" class="cp-hint" data-hint="totalPortfolio" aria-label="About Total Portfolio"></button></div>
-      <div class="stat-value stat-green" id="totalUsd">$—.——</div>
+      <div class="stat-value" id="totalUsd">$—.——</div>
       <div class="stat-sub" id="totalUsdBtc">—</div>
     </div>
     <div class="stat-card" id="allTimeCard">
@@ -127,23 +127,23 @@
   
   <div class="pf-parts" id="pfParts" data-n="2">
     <div class="stat-card pf-part">
-      <div class="stat-label">BTC Accumulated<button type="button" class="cp-hint" data-hint="btcAccum" aria-label="About BTC Accumulated"></button></div>
-      <div class="stat-value stat-btc" id="totalBtc">—.—— BTC</div>
+      <div class="stat-label"><span class="cdot" data-k="btc" aria-hidden="true"></span>BTC Accumulated<button type="button" class="cp-hint" data-hint="btcAccum" aria-label="About BTC Accumulated"></button></div>
+      <div class="stat-value" id="totalBtc">—.—— BTC</div>
       <div class="stat-sub" id="totalBtcUsd">—</div>
     </div>
     <div class="stat-card pf-part">
-      <div class="stat-label">Altcoins Accumulated<button type="button" class="cp-hint" data-hint="altAccum" aria-label="About Altcoins Accumulated"></button></div>
-      <div class="stat-value stat-blue" id="altUsd">$—.——</div>
+      <div class="stat-label"><span class="cdot" data-k="alt" aria-hidden="true"></span>Altcoins Accumulated<button type="button" class="cp-hint" data-hint="altAccum" aria-label="About Altcoins Accumulated"></button></div>
+      <div class="stat-value" id="altUsd">$—.——</div>
       <div class="stat-sub" id="altUsdBtc">—</div>
     </div>
     <div class="stat-card pf-part" id="partMetals" hidden>
-      <div class="stat-label">Metals</div>
-      <div class="stat-value stat-gold" id="partMetalsUsd">$—.——</div>
+      <div class="stat-label"><span class="cdot" data-k="metal" aria-hidden="true"></span>Metals</div>
+      <div class="stat-value" id="partMetalsUsd">$—.——</div>
       <div class="stat-sub" id="partMetalsSub">—</div>
     </div>
     <div class="stat-card pf-part" id="partStocks" hidden>
-      <div class="stat-label">Stocks (bStocks)</div>
-      <div class="stat-value stat-sky" id="partStocksUsd">$—.——</div>
+      <div class="stat-label"><span class="cdot" data-k="stock" aria-hidden="true"></span>Stocks (bStocks)</div>
+      <div class="stat-value" id="partStocksUsd">$—.——</div>
       <div class="stat-sub" id="partStocksSub">—</div>
     </div>
   </div>
@@ -152,12 +152,12 @@
 
   
   <div class="stat-card stat-metals fold-card" id="metalsCard" hidden>
-      <div class="stat-label"><button type="button" class="fold-t" data-fold="metals" aria-expanded="false">🥇 <span>Precious Metals</span> <b class="fold-v" id="metalsUsd">$—.——</b><span class="fold-chev" aria-hidden="true"></span></button><a class="mt-open" href="./market.html#metals" title="Your metals — open the Metals page">Metals ›</a></div>
+      <div class="stat-label"><button type="button" class="fold-t" data-fold="metals" aria-expanded="false"><span class="cdot" data-k="metal" aria-hidden="true"></span><span>Precious Metals</span> <b class="fold-v" id="metalsUsd">$—.——</b><span class="fold-chev" aria-hidden="true"></span></button><a class="mt-open" href="./market.html#metals" title="Your metals — open the Metals page">Metals ›</a></div>
       <div class="stat-sub fold-body" id="metalsSub" data-no-tr>—</div>
     </div>
   
   <div class="stat-card stat-metals stat-cash fold-card" id="cashCard" data-no-tr hidden>
-      <div class="stat-label"><button type="button" class="fold-t" data-fold="cash" aria-expanded="false">🏦 <span data-cash-t>Cash &amp; certificates</span> <b class="fold-v" id="cashUsd">$—.——</b><span class="fold-chev" aria-hidden="true"></span></button><button type="button" class="mt-open ch-add" data-cash-add>+ <span data-cash-a>Add</span></button></div>
+      <div class="stat-label"><button type="button" class="fold-t" data-fold="cash" aria-expanded="false"><span class="cdot" data-k="cash" aria-hidden="true"></span><span data-cash-t>Cash &amp; certificates</span> <b class="fold-v" id="cashUsd">$—.——</b><span class="fold-chev" aria-hidden="true"></span></button><button type="button" class="mt-open ch-add" data-cash-add>+ <span data-cash-a>Add</span></button></div>
       <div class="stat-sub fold-body" id="cashSub">—</div>
     </div>
   
@@ -374,11 +374,11 @@
 
 
 
-<script type="module" src="samsam-cloud.js?v=202612071241"></script>
-<script src="samsam-home.js?v=202612071241"></script>
-<script src="samsam-analysis.js?v=202612071241"></script>
-<script src="samsam-coinpage.js?v=202612071241"></script>
-<script src="samsam-hchart.js?v=202612071241"></script>
+<script type="module" src="samsam-cloud.js?v=202612071459"></script>
+<script src="samsam-home.js?v=202612071459"></script>
+<script src="samsam-analysis.js?v=202612071459"></script>
+<script src="samsam-coinpage.js?v=202612071459"></script>
+<script src="samsam-hchart.js?v=202612071459"></script>
 
 
 <div class="mini-bar" id="miniBar" aria-hidden="true">
@@ -422,12 +422,12 @@
 
 <div id="cpViews"></div>
 <style>#cpViews{position:fixed;left:0;right:0;top:0;bottom:calc(62px + env(safe-area-inset-bottom,0px));z-index:9000;visibility:hidden;pointer-events:none;background:#0a0e1a}#cpViews.on{visibility:visible;pointer-events:auto}#cpViews iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;background:transparent}#cpViews iframe.on{visibility:visible}[data-theme=light] #cpViews{background:#f8fafc}html.view-open,html.view-open body{overflow:hidden!important}@media (min-width: 1024px){#cpViews{bottom:0}}@media print{#cpViews{display:none!important}}</style>
-<script src="samsam-shell.js?v=202612071241"></script>
-<script src="samsam-edits.js?v=202612071241"></script>
+<script src="samsam-shell.js?v=202612071459"></script>
+<script src="samsam-edits.js?v=202612071459"></script>
 
 
 <div id="holdingsOverlay" style="display:none;position:fixed;inset:0;z-index:9999;flex-direction:column;overflow-y:auto;background:var(--bg)">
-  <link rel="stylesheet" href="samsam-holdings.css?v=202612071241">
+  <link rel="stylesheet" href="samsam-holdings.css?v=202612071459">
 
   
   <header class="cp-head hov-navbar">

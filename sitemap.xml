@@ -36,4 +36,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/welcome/privacy-en.html"/>
     <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/welcome/privacy.html"/>
   </url>
+  <url>
+    <loc>https://cuteportfolio.com/links/</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/links/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/links/en.html"/>
+  </url>
+  <url>
+    <loc>https://cuteportfolio.com/links/en.html</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/links/en.html"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/links/"/>
+  </url>
 </urlset>

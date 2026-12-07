@@ -11,7 +11,6 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const DAY = 864e5, PERIOD = 90, DEEP = 460, KEEP_DAYS = DEEP + 2;
 const histBudget = Date.now() + (process.env.CG_FAST ? 2e4 : 4 * 6e4);
 const BN = process.env.BN_API || "https://data-api.binance.vision/api/v3";
-const FNG = process.env.FNG_API || "https://api.alternative.me/fng/?limit=2";
 const CMC_PRO = process.env.CMC_PRO || "https://pro-api.coinmarketcap.com";
 const CMC_PUB = process.env.CMC_PUB || "https://pro-api.coinmarketcap.com/public-api";
 const CMC_KEY = process.env.CMC_API_KEY || "";
@@ -141,20 +140,20 @@ async function main() {
   }
   if (!snap.global) snap.global = old.global || null;
   const oldF = old.fng, oldAt = Date.parse(oldF && oldF.at || old.parts && old.parts.fng || 0) || 0;
-  const f = await get(FNG.replace("limit=2", "limit=10"), 2), a = (f && f.data || []).filter((x) => x && x.value != null && +x.timestamp > 0);
+  const fh = await cmc("/v3/fear-and-greed/historical?start=1&limit=35"), a = (Array.isArray(fh) ? fh : []).filter((x) => x && x.value != null && +x.timestamp > 0);
   if (a.length) {
-    const today0 = Math.floor(Date.now() / DAY), rows = a.slice(0, 10).map((x) => [Math.floor(+x.timestamp * 1e3 / DAY), +x.value]);
+    const today0 = Math.floor(Date.now() / DAY), rows = a.slice(0, 35).map((x) => [Math.floor(+x.timestamp * 1e3 / DAY), Math.round(+x.value)]);
     const back = (n) => {
       const r = rows.find((x) => x[0] === today0 - n) || rows.find((x) => x[0] === today0 - n - 1);
       return r ? +r[1] : null;
     };
     const v = Math.round(+a[0].value);
-    snap.fng = { value: v, label: a[0].value_classification || fngLabel(v), prev: back(1), week: back(7), src: "alternative.me", at: now, hist: rows };
+    snap.fng = { value: v, label: fngLabel(v), prev: back(1), week: back(7), month: back(30), src: "cmc", at: now, hist: rows };
     snap.parts.fng = now;
-    log("fng (alternative.me)", v);
-  } else if (oldF && oldF.src === "alternative.me" && Date.now() - oldAt < 6 * 36e5) {
+    log("fng (CoinMarketCap)", v);
+  } else if (oldF && oldF.src === "cmc" && Date.now() - oldAt < 6 * 36e5) {
     snap.fng = { ...oldF };
-    log("fng: alternative.me silent, kept its last one", oldF.value);
+    log("fng: CoinMarketCap silent, kept its last one", oldF.value);
   } else {
     snap.fng = null;
     log("fng: no answer");
@@ -191,11 +190,11 @@ async function main() {
     const short = [...new Set(CM.sparkShort(spark, ids, nowMs))].slice(0, 20 * 8);
     for (let i = 0; i < short.length; i += 20) {
       const part = short.slice(i, i + 20).join(",");
-      const f2 = await cmcRaw(`/v2/cryptocurrency/quotes/historical?id=${part}&interval=4h&count=43&convert=USD`);
-      const h = f2 ? await cmcRaw(`/v2/cryptocurrency/quotes/historical?id=${part}&interval=1h&count=25&convert=USD`) : null;
-      if (f2) CM.sparkFill(spark, f2, "f", nowMs);
+      const f = await cmcRaw(`/v2/cryptocurrency/quotes/historical?id=${part}&interval=4h&count=43&convert=USD`);
+      const h = f ? await cmcRaw(`/v2/cryptocurrency/quotes/historical?id=${part}&interval=1h&count=25&convert=USD`) : null;
+      if (f) CM.sparkFill(spark, f, "f", nowMs);
       if (h) CM.sparkFill(spark, h, "h", nowMs);
-      if (!f2) break;
+      if (!f) break;
     }
     if (short.length) log("lines: filled from history", Math.min(short.length, 160), "coins,", CM.sparkShort(spark, ids, nowMs).length, "still short");
     for (const r of [...snap.top || [], ...big, ...snap.stocks || []]) if (r.cmc != null) Object.assign(r, CM.sparkOf(spark, r.cmc, r.price));
@@ -325,8 +324,8 @@ async function main() {
     const fx = {};
     for (const c of ["EGP", "SAR"]) {
       if (xaNow && xaNow[c] > 0) {
-        const f2 = finish(keep[c], r7(xaNow[c]), null);
-        fx[c] = { rate: f2.price, prev: f2.prev, ch24: f2.ch24, ch7: f2.ch7, spark: f2.spark, days: f2.days, at: xaNow.day + "T00:00:00.000Z", src: "exchange-api" };
+        const f = finish(keep[c], r7(xaNow[c]), null);
+        fx[c] = { rate: f.price, prev: f.prev, ch24: f.ch24, ch7: f.ch7, spark: f.spark, days: f.days, at: xaNow.day + "T00:00:00.000Z", src: "exchange-api" };
       } else if (oldFx[c]) fx[c] = oldFx[c];
     }
     if (Object.keys(fx).length) {

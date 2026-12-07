@@ -48,4 +48,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/links/en.html"/>
     <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/links/"/>
   </url>
+  <url>
+    <loc>https://cuteportfolio.com/guide/bot/</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/guide/bot/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/guide/bot/en.html"/>
+  </url>
+  <url>
+    <loc>https://cuteportfolio.com/guide/bot/en.html</loc>
+    <lastmod>2026-12-07</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cuteportfolio.com/guide/bot/en.html"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://cuteportfolio.com/guide/bot/"/>
+  </url>
 </urlset>

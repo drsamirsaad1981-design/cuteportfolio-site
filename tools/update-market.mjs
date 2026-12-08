@@ -177,7 +177,7 @@ async function main() {
   }
   if (stockList.length) {
     const was = new Map((old.stocks || []).map((r) => [r.sym, r.id]));
-    snap.stocks = stockList.map((c) => CM.cmcRow(c, was.get(String(c.symbol || "").toUpperCase()))).filter((r) => r.price > 0).sort((a2, b) => (b.mcap || 0) - (a2.mcap || 0)).slice(0, 300).map((r) => ({ id: r.id, cmc: r.cmc, slug: r.slug, sym: r.sym, name: r.name, img: r.img, price: r.price, ch24: sane(r.ch24, 60), ch7: sane(r.ch7, 85), mcap: r.mcap || null, vol: r.vol || null, spark: [] }));
+    snap.stocks = stockList.map((c) => CM.cmcRow(c, was.get(String(c.symbol || "").toUpperCase()))).filter((r) => r.price > 0).sort((a2, b) => (b.mcap || 0) - (a2.mcap || 0)).slice(0, 300).map((r) => ({ id: r.id, cmc: r.cmc, slug: r.slug, sym: r.sym, name: r.name, img: r.img, price: r.price, ch24: sane(r.ch24, 60), ch7: sane(r.ch7, 85), ch30: sane(r.ch30, 300), mcap: r.mcap || null, vol: r.vol || null, spark: [] }));
     for (const r of snap.stocks) CM.sparkAdd(spark, r.cmc, r.price, nowMs);
     snap.parts.stocks = now;
     log("bstocks (CoinMarketCap):", snap.stocks.length);

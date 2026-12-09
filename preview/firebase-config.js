@@ -1,1 +1,0 @@
-const a={apiKey:"AIzaSyCUvQh7cobgjGVVEYR8vcT76CGFDPsd5Vg",authDomain:"auth.cuteportfolio.com",projectId:"samsam-portfolio",storageBucket:"samsam-portfolio.firebasestorage.app",messagingSenderId:"683777710470",appId:"1:683777710470:web:bd0dc0a6b1d11a8389b407"},o=["dr.samir.saad.1981@gmail.com"];export{o as ALLOWED_EMAILS,a as FIREBASE_CONFIG};

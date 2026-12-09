@@ -147,30 +147,31 @@ async function dxyPart(old, nowMs = Date.now()) {
   return d;
 }
 const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const num = (v) => v !== "" && v != null && isFinite(+v) ? +v : NaN;
 const m7of = (hist, nowMs) => mean(hist.filter((p) => p[0] > nowMs - 7 * DAY && isFinite(p[1])).map((p) => p[1]));
 const VENUES = { Bitget: async (now) => {
   const a = await get(`${BG}/current-fund-rate?symbol=BTCUSDT&productType=usdt-futures`), f = a && a.data && a.data[0];
   if (!f) return null;
   const h = await get(`${BG}/history-fund-rate?symbol=BTCUSDT&productType=usdt-futures&pageSize=100`), o = await get(`${BG}/open-interest?symbol=BTCUSDT&productType=usdt-futures`), tk = await get(`${BG}/ticker?symbol=BTCUSDT&productType=usdt-futures`);
   const px = tk && tk.data && tk.data[0] ? +tk.data[0].lastPr : null, sz = o && o.data && o.data.openInterestList && o.data.openInterestList[0] ? +o.data.openInterestList[0].size : null;
-  return { rate: +f.fundingRate * 100, oi: px && sz ? px * sz : null, m7: m7of((h && Array.isArray(h.data) ? h.data : []).map((x) => [+x.fundingTime, +x.fundingRate * 100]), now) };
+  return { rate: num(f.fundingRate) * 100, oi: px && sz ? px * sz : null, m7: m7of((h && Array.isArray(h.data) ? h.data : []).map((x) => [+x.fundingTime, num(x.fundingRate) * 100]), now) };
 }, Gate: async (now) => {
   const a = await get(`${GT}/contracts/BTC_USDT`);
   if (!a || a.funding_rate == null) return null;
   const h = await get(`${GT}/funding_rate?contract=BTC_USDT&limit=100`), k = +a.funding_interval > 0 ? 28800 / +a.funding_interval : 1;
-  return { rate: +a.funding_rate * 100 * k, oi: +a.position_size * +a.quanto_multiplier * +a.mark_price || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.t * 1e3, +x.r * 100 * k]), now) };
+  return { rate: num(a.funding_rate) * 100 * k, oi: +a.position_size * +a.quanto_multiplier * +a.mark_price || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.t * 1e3, num(x.r) * 100 * k]), now) };
 }, Hyperliquid: async (now) => {
   const a = await get(HL, { post: { type: "metaAndAssetCtxs" } }), i = Array.isArray(a) && a[0] && Array.isArray(a[0].universe) ? a[0].universe.findIndex((u) => u.name === "BTC") : -1, c = i >= 0 && a[1] ? a[1][i] : null;
   if (!c) return null;
   const h = await get(HL, { post: { type: "fundingHistory", coin: "BTC", startTime: now - 7 * DAY } });
-  return { rate: +c.funding * 800, oi: +c.openInterest * +c.markPx || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.time, +x.fundingRate * 800]), now) };
+  return { rate: num(c.funding) * 800, oi: +c.openInterest * +c.markPx || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.time, num(x.fundingRate) * 800]), now) };
 } };
 const FAR_VENUES = Object.freeze(["Binance", "Bybit"]);
 async function viaRelay() {
   const j = await get(`${RELAY}?pub=btcFunding`, { tries: 1 });
   return j && Array.isArray(j.venues) ? j.venues.filter((x) => x && FAR_VENUES.includes(x.k)) : [];
 }
-const sane = (x) => x && isFinite(x.rate) && Math.abs(x.rate) <= 2;
+const sane = (x) => x && typeof x.rate === "number" && Number.isFinite(x.rate) && Math.abs(x.rate) <= 2;
 function fundingMix(rows, nowMs = Date.now()) {
   const v = rows.filter(sane).map((x) => ({ k: x.k, rate: r4(x.rate), oi: x.oi > 1e6 && x.oi < 1e12 ? Math.round(x.oi) : null, m7: x.m7 != null && isFinite(x.m7) && Math.abs(x.m7) <= 2 ? r4(x.m7) : null }));
   const w = v.filter((x) => x.oi);

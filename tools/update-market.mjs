@@ -123,6 +123,11 @@ async function main() {
   }
   let all = [], big = [], list500 = [];
   if (CMC_KEY) list500 = await cmcRaw(`/v1/cryptocurrency/listings/latest?start=1&limit=500&convert=USD&sort=market_cap&cryptocurrency_type=all`) || [];
+  if (list500.length) {
+    const MK = appMarket(), n0 = list500.length;
+    list500 = list500.filter((c) => !CM.isTokenStock(c, MK.isTokenStock));
+    if (list500.length < n0) log("top: left out", n0 - list500.length, "tokenized stocks / ETFs");
+  }
   if (list500.length >= 100) {
     idmap.map = CM.matchIds(idmap.map, list500, (old.top || []).concat(oldBig));
     const rows = list500.map((c) => CM.cmcRow(c, idmap.map[c.id]));
@@ -232,6 +237,7 @@ async function main() {
   }
   {
     const nowMs2 = Date.parse(now), dayOf = (t) => SP.isoDay(t), today = dayOf(nowMs2), DK = 40;
+    const DK_LONG = 400, LONG = ["gold", "silver"], XA_BACK = 40;
     const oldM = Array.isArray(old.metals) ? old.metals : [], oldFx = old.fx && typeof old.fx === "object" ? old.fx : {}, P0 = old.parts || {};
     const okAt = P0.mc ? Date.parse(P0.mc) : 0, tryAt = P0.mcTry ? Date.parse(P0.mcTry) : 0;
     let mc = null;
@@ -272,6 +278,33 @@ async function main() {
       }
       log("metals: exchange-api, the daily closes of", got, "of", want.length, "day(s) filled");
     }
+    {
+      const tried0 = old.xaTried && typeof old.xaTried === "object" ? old.xaTried : {}, tried = {}, yearFrom = dayOf(nowMs2 - DK_LONG * DAY);
+      for (const [d, t] of Object.entries(tried0)) if (d >= yearFrom && LONG.some((k) => !keep[k].has(d))) tried[d] = t;
+      const back = [];
+      for (let i = 32; i < DK_LONG && back.length < XA_BACK; i++) {
+        const d = dayOf(nowMs2 - i * DAY);
+        if (LONG.some((k) => !keep[k].has(d)) && !(tried[d] && nowMs2 - Date.parse(tried[d]) < DAY)) back.push(d);
+      }
+      let got = 0, asked = 0, miss = 0;
+      for (const d of back) {
+        if (miss >= 3) break;
+        asked++;
+        const v = SP.xaValues(await SP.xaDay(d, 8e3));
+        if (!v) {
+          miss++;
+          tried[d] = now;
+          continue;
+        }
+        miss = 0;
+        got++;
+        delete tried[d];
+        for (const k of LONG) if (v[k] > 0 && !keep[k].has(v.day)) keep[k].set(v.day, v[k]);
+        if (v.day !== d && LONG.some((k) => !keep[k].has(d))) tried[d] = now;
+      }
+      if (Object.keys(tried).length) snap.xaTried = tried;
+      if (back.length) log("metals: exchange-api, gold / silver's year:", got, "of", asked, "older day(s) filled" + (miss >= 3 ? " — 3 misses in a row, the rest waits for a later run" : ""));
+    }
     const hTry = {};
     for (const x of oldM) if (x.hTry) hTry[x.k] = x.hTry;
     if (process.env.METALCHARTS_KEY && !(P0.mcHist && nowMs2 - Date.parse(P0.mcHist) < 20 * 36e5)) {
@@ -292,9 +325,9 @@ async function main() {
       else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
     } else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
     const r7 = (v) => +(+v).toPrecision(7);
-    const finish = (days, price, mcCh) => {
+    const finish = (days, price, mcCh, dk = DK) => {
       days.set(today, price);
-      const ds = [...days].filter((x) => x[0] <= today).sort((a2, b) => a2[0] < b[0] ? -1 : 1).slice(-DK), past = ds.filter((x) => x[0] < today);
+      const ds = [...days].filter((x) => x[0] <= today).sort((a2, b) => a2[0] < b[0] ? -1 : 1).slice(-dk), past = ds.filter((x) => x[0] < today);
       const prev = past.length ? past[past.length - 1][1] : null, wkDay = dayOf(nowMs2 - 7 * DAY), wk = past.filter((x) => x[0] <= wkDay).pop();
       return { price, prev: prev ? r7(prev) : null, ch24: mcCh != null ? +mcCh.toFixed(3) : prev ? +((price / prev - 1) * 100).toFixed(3) : null, ch7: wk ? +((price / wk[1] - 1) * 100).toFixed(3) : null, spark: ds.slice(-22).map((x) => r7(x[1])), days: ds.map((x) => [x[0], r7(x[1])]) };
     };
@@ -310,7 +343,7 @@ async function main() {
         if (was) metals.push(was);
         continue;
       }
-      metals.push({ k, sym, unit, ...finish(keep[k], r7(live.price), live.mcCh), at: live.at, src: live.src, ...hTry[k] ? { hTry: hTry[k] } : {} });
+      metals.push({ k, sym, unit, ...finish(keep[k], r7(live.price), live.mcCh, LONG.includes(k) ? DK_LONG : DK), at: live.at, src: live.src, ...hTry[k] ? { hTry: hTry[k] } : {} });
     }
     if (metals.length) {
       snap.metals = metals;

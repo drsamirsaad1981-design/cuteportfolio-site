@@ -5,6 +5,13 @@ function cmcRow(c, appId) {
   const q = c.quote && c.quote.USD || {};
   return { id: appId || "cmc-" + c.id, cmc: c.id, slug: /^[a-z0-9][a-z0-9-]{0,99}$/.test(String(c.slug || "")) ? c.slug : void 0, sym: String(c.symbol || "").toUpperCase(), name: c.name || "", img: CMC_LOGO(c.id), rank: c.cmc_rank || null, price: +q.price || 0, mcap: +q.market_cap || 0, vol: +q.volume_24h || 0, ch24: q.percent_change_24h != null ? +q.percent_change_24h : null, ch7: q.percent_change_7d != null ? +q.percent_change_7d : null, ch30: q.percent_change_30d != null ? +q.percent_change_30d : null, spark: [], spark24: [] };
 }
+const STOCK_TAG = /^(tokenized-stock|tokenized-etfs|bstocks|xstocks-ecosystem|ondo-stocks-ecosystem|rtokens|robinhood-stock)$/;
+const STOCK_NAME = /\btokenized\s+(b?stocks?|etfs?)\b|\btokenized\s+assets\s*\(ondo\)|\bpre-ipo\s+stock\b|\(xstock\)/i;
+function isTokenStock(c, byName) {
+  const tags = (c && c.tags || []).map((t) => String(t && (t.slug || t) || "").toLowerCase());
+  const nm = c && c.name || "";
+  return tags.some((t) => STOCK_TAG.test(t)) || STOCK_NAME.test(nm) || !!(byName && byName({ sym: c && c.symbol, name: nm }));
+}
 function matchIds(map, list, known) {
   map = { ...map || {} };
   const used = new Set(Object.values(map)), bySym = new Map();
@@ -85,8 +92,11 @@ function sparkPrune(store, keepIds, nowMs) {
 }
 export {
   CMC_LOGO,
+  STOCK_NAME,
+  STOCK_TAG,
   cmcRow,
   edge,
+  isTokenStock,
   matchIds,
   sparkAdd,
   sparkFill,

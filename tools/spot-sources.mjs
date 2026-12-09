@@ -5,10 +5,10 @@ const ECB = process.env.ECB_API || "https://data-api.ecb.europa.eu/service/data/
 const MC_CREDIT = "https://metalcharts.org/?via=7c77b34e1c";
 const MC_EVERY = 4.5 * 36e5 - 10 * 6e4;
 const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
-async function getJson(url, { headers = {}, tries = 2, text = false } = {}) {
+async function getJson(url, { headers = {}, tries = 2, text = false, ms = 3e4 } = {}) {
   for (let i = 0; i < tries; i++) {
     try {
-      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (cute-portfolio market snapshot)", accept: text ? "text/csv" : "application/json", ...headers }, signal: AbortSignal.timeout(3e4) });
+      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (cute-portfolio market snapshot)", accept: text ? "text/csv" : "application/json", ...headers }, signal: AbortSignal.timeout(ms) });
       if (r.ok) return { ok: true, status: r.status, j: text ? await r.text() : await r.json() };
       if (r.status !== 429 && r.status < 500) return { ok: false, status: r.status };
       if (i + 1 === tries) return { ok: false, status: r.status };
@@ -31,9 +31,9 @@ async function metalCharts(key) {
   }
   return Object.keys(out).length ? { by: out } : { none: "no metal in the answer" };
 }
-async function xaDay(d) {
+async function xaDay(d, ms = 3e4) {
   for (const h of XA_HOSTS) {
-    const r = await getJson(h.replace(/\{d\}/g, d), { tries: 1 });
+    const r = await getJson(h.replace(/\{d\}/g, d), { tries: 1, ms });
     if (r.ok && r.j && r.j.usd && r.j.date) return r.j;
   }
   return null;

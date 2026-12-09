@@ -1,0 +1,18 @@
+# Cute Portfolio
+> A free web app and Telegram bot for following your whole wealth in one place — crypto, tokenized US shares (bStocks), metals, cash and certificates — as one net worth. Made by Dr. Samir Saad as an independent personal project. Arabic and English.
+
+Cute Portfolio is an information tool: not financial, investment or legal advice. It holds no money and never buys, sells or moves anything for the user. Zakat figures are an estimate, not a fatwa. Indicators describe the past; they do not predict the future. It follows wealth; it does not manage it.
+
+## Pages
+- [Welcome (English)](https://cuteportfolio.com/welcome/en.html): what it does and how to join
+- [Welcome (Arabic)](https://cuteportfolio.com/welcome/)
+- [Market Hub](https://cuteportfolio.com/market.html): open to everyone, no sign-up — crypto prices, Fear & Greed, Altcoin Season, ETF flows, stablecoin supply, Bitcoin valuation (Rainbow, Pi Cycle, MVRV), bStocks, metals
+- [Altcoin Season](https://cuteportfolio.com/altseason.html)
+- [Privacy, terms, sources and credits](https://cuteportfolio.com/welcome/privacy-en.html)
+
+## Facts
+- Price: free; an optional premium membership in the Telegram bot, paid with Telegram Stars.
+- Assets: any coin listed on CoinMarketCap; tokenized US shares on Binance (bStocks); gold, silver, platinum and copper in a portfolio, 14 metals in the Market Hub; cash and certificates in net worth.
+- Data: CoinMarketCap, Binance, SoSoValue, Bitview, MetalCharts, the European Central Bank. Data provided by CoinMarketCap.com.
+- Sign-up: open and free (Google or any e-mail); the Market Hub needs no account.
+- Contact: support@cuteportfolio.com

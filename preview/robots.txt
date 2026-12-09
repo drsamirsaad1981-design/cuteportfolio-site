@@ -1,0 +1,28 @@
+# Cute Portfolio — every public page is open to search engines and to AI answer engines (his "نفذ", 1 Dec 2026).
+# The account pages carry their own "noindex"; the repository's tools and tests are not pages.
+
+User-agent: *
+Allow: /
+Disallow: /tools/
+Disallow: /tests/
+
+# named, so no default of theirs can be read as a refusal
+User-agent: Googlebot
+User-agent: Google-Extended
+User-agent: Bingbot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /tools/
+Disallow: /tests/
+
+Sitemap: https://cuteportfolio.com/sitemap.xml

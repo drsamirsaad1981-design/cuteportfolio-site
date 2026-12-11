@@ -100,7 +100,7 @@
     var q = new URLSearchParams(location.search);
     var inline = function (why) { return { src: 'fixture copy (tests/market_snap_fixture.json, Nov 6 2026)' + (why ? ' — ' + why : ''), items: INLINE.map(function (a) { return { id: a[0], sym: a[1], name: a[2], img: a[3], price: a[4], mcap: a[5], v: a[6] }; }) }; };
     if (q.get('data') === 'fixture') return Promise.resolve(inline(''));
-    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
+    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 20000);
     return fetch(SNAP, { cache: 'no-cache', signal: ctl && ctl.signal }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) { clearTimeout(t); var it = fromRows((j && j.top) || []); if (it.length < 20) throw new Error('short'); return { src: 'snapshot ' + (j.updated || ''), items: it }; })
       .catch(function (e) { clearTimeout(t); return inline('snapshot unreachable here'); });

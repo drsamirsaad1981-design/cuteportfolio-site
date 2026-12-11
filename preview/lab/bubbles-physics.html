@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head><meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Bubbles physics — Lab</title>
+<link rel="stylesheet" href="../fonts/app.css">
+<style>
+  /* Backlog 2.59 — a LAB, not part of the app. One file: a Canvas 2D engine for the Crypto Top 100 bubbles. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: #0e0d21; color: #e6e9f2; font-family: var(--cp-font); overflow: hidden; display: flex; flex-direction: column; height: 100dvh; }
+  .lb-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.08); background: rgba(14,13,33,.92); font-size: var(--fs-12); line-height: 1.3; }
+  .lb-t { font-weight: 700; font-size: var(--fs-13); }
+  .lb-t small { font-weight: 600; color: #f59e0b; font-size: var(--fs-11); margin-inline-start: 6px; }
+  .lb-src, .lb-ro { color: #a5adc3; font-variant-numeric: tabular-nums; }
+  .lb-sp { display: flex; align-items: center; gap: 6px; color: #a5adc3; }
+  .lb-sp input { width: 120px; accent-color: #7c3aed; }
+  .lb-info { min-height: 18px; padding: 4px 12px; font-size: var(--fs-12); color: #e6e9f2; font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .lb-box { position: relative; flex: 1; min-height: 0; background: radial-gradient(ellipse at 50% 42%, rgba(124,58,237,.07), transparent 72%); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas.lb-drag { cursor: grabbing; }
+</style>
+</head>
+<body>
+<header class="lb-h" dir="ltr">
+  <span class="lb-t">Bubbles physics<small>Lab — not part of the app</small></span>
+  <label class="lb-sp">calm <input id="lbSpeed" type="range" min="0" max="100" value="45" aria-label="Motion: calm to lively"> lively</label>
+  <span class="lb-ro" id="lbRo" aria-live="off">…</span>
+  <span class="lb-src" id="lbSrc"></span>
+</header>
+<div class="lb-info" id="lbInfo" dir="ltr" aria-live="polite"></div>
+<div class="lb-box" id="lbBox"><canvas id="lbCv" role="img" aria-label="Crypto Top 100 as bubbles, size by the 24 hour move"></canvas></div>
+<script>
+(function () {
+  'use strict';
+  // ── the app's own rules, copied from samsam-treemap.js (11 Dec 2026) ─────────────────────────────────────────────
+  var E24 = [2, 5];   // EDGES.crypto['24h']
+  var COL = [['#f0545a', '#06121f'], ['#b02a38', '#fff'], ['#6a2b38', '#fff'], ['#3b4352', '#fff'], ['#1a6142', '#fff'], ['#08843f', '#fff'], ['#3ac672', '#06121f']];
+  var BODY_A = [0.97, 0.82, 0.82, 0.82, 0.82, 0.82, 0.90];   // the dark theme's --a per step (data-k 0 and 6 stronger)
+  var BG = '#0e0d21';
+  function step(v, e, d) {
+    if (v == null || !isFinite(v)) return 3;
+    var r = +(+v).toFixed(d == null ? 2 : d); if (r === 0) return 3;
+    var a = Math.abs(r), k = a >= e[1] ? 3 : a >= e[0] ? 2 : 1;
+    return r > 0 ? 3 + k : 3 - k;
+  }
+  function pctTxt(v, d) {
+    if (v == null || !isFinite(v)) return '—';
+    var r = +(+v).toFixed(d); if (r === 0) return (0).toFixed(d) + '%';
+    return (r > 0 ? '+' : '−') + Math.abs(r).toFixed(d) + '%';
+  }
+  function bbFs(r) { return r >= 44 ? 16 : r >= 32 ? 14 : r >= 24 ? 12 : 11; }
+  var BB_LAB = 30, BB_KMIN = 2, BB_KMAX = 2.6, BB_RLOGO = 11;
+  var DENS = 0.62;   // the app packs 0.66 (BB_DENS); a little looser here so the bubbles have room to move
+  // bbSizes (move): u = √(min(|v|, cap) / cap); r = rmin × (1 + (K − 1) u), K 2 … 2.6, rmin aims at 30 px, never under 11
+  function sizes(list, W, H) {
+    var cap = E24[1] * 2, A = W * H * DENS;
+    list.forEach(function (b) { b.u = Math.sqrt(Math.min(Math.abs(b.v || 0), cap) / cap); });
+    var at = function (K) { var s = 0; list.forEach(function (b) { var q = 1 + (K - 1) * b.u; s += q * q; }); return Math.sqrt(A / (Math.PI * s)); };
+    var K = BB_KMAX, rmin = at(K);
+    if (rmin < BB_LAB) {
+      if (at(BB_KMIN) < BB_LAB) { K = BB_KMIN; rmin = at(K); }
+      else { var l = BB_KMIN, h = BB_KMAX; for (var i = 0; i < 20; i++) { var m = (l + h) / 2; if (at(m) >= BB_LAB) l = m; else h = m; } K = l; rmin = at(K); }
+    }
+    var rcap = Math.min(W, H) / 4;
+    var put = function () { var t = 0; list.forEach(function (b) { b.tr = Math.min(Math.max(rcap, BB_RLOGO), Math.max(BB_RLOGO, rmin * (1 + (K - 1) * b.u))); t += Math.PI * b.tr * b.tr; }); return t; };
+    for (var z = 0; z < 60 && put() > A; z++) rmin *= 0.97;
+  }
+
+  // ── colour maths (for the readout: the ink's contrast on each composited body) ───────────────────────────────
+  function hex(h) { h = h.replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+  function lin(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function lum(rgb) { return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]); }
+  function mix(a, b, t) { return [0, 1, 2].map(function (i) { return a[i] * t + b[i] * (1 - t); }); }
+  function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  var INK_CR = COL.map(function (c, k) { return +contrast(mix(hex(c[0]), hex(BG), BODY_A[k]), hex(c[1])).toFixed(2); });
+  function rgba(h, a) { var c = hex(h); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+
+  // ── data: the app's snapshot (the Worker, as samsam-market.js reads it), else the tests' fixture copied in below ──
+  var SNAP = 'https://samsam-analysis.dr-samir-saad-1981.workers.dev/prices/m/market.json';
+  var INLINE = [["bitcoin","BTC","Bitcoin","https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png?1696501400",76101,1530028980164,-5.238],["ethereum","ETH","Ethereum","https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628",2242.86,274066466592,-7.252],["binancecoin","BNB","BNB","https://coin-images.coingecko.com/coins/images/825/large/bnb-icon2_2x.png?1696501970",696.1,91544454040,-2.808],["ripple","XRP","XRP","https://coin-images.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png?1696501442",1.2,76060114239,-9.239],["solana","SOL","Solana","https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",90.4,53363042266,-6.229],["tron","TRX","TRON","https://coin-images.coingecko.com/coins/images/1094/large/photo_2026-04-13_09-59-16.png?1776048311",0.317819,30201524396,-0.278],["zcash","ZEC","Zcash","https://coin-images.coingecko.com/coins/images/486/large/Brandmark-Yellow_%281%29.png?1785810558",1290.8,21976570758,-2.059],["hyperliquid","HYPE","Hyperliquid","https://coin-images.coingecko.com/coins/images/50882/large/hyperliquid.jpg?1729431300",78.62,18821433015,-4.514],["monero","XMR","Monero","https://coin-images.coingecko.com/coins/images/69/large/monero_logo.png?1696501460",620.05,11673833980,-2.455],["dogecoin","DOGE","Dogecoin","https://coin-images.coingecko.com/coins/images/5/large/dogecoin.png?1696501409",0.072567,11366155187,-5.574],["whitebit","WBT","WhiteBIT Coin","https://coin-images.coingecko.com/coins/images/27045/large/wbt_token.png?1696526096",73.14,8678765626,-5.795],["leo-token","LEO","LEO Token","https://coin-images.coingecko.com/coins/images/8418/large/leo-token.png?1696508607",9.34,8590845121,-0.146],["chainlink","LINK","Chainlink","https://coin-images.coingecko.com/coins/images/877/large/Chainlink_Logo_500.png?1760023405",10.86,8331104127,-5.786],["cardano","ADA","Cardano","https://coin-images.coingecko.com/coins/images/975/large/cardano.png?1696502090",0.186665,7015571725,-5.832],["stellar","XLM","Stellar","https://coin-images.coingecko.com/coins/images/100/large/fmpFRHHQ_400x400.jpg?1735231350",0.154597,5465761164,-6.954],["bitcoin-cash","BCH","Bitcoin Cash","https://coin-images.coingecko.com/coins/images/780/large/bitcoin-cash-circle.png?1696501932",267.24,5374974509,-7.628],["near","NEAR","NEAR Protocol","https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367",3.74,4906293918,-6.797],["uniswap","UNI","Uniswap","https://coin-images.coingecko.com/coins/images/12504/large/uniswap-logo.png?1720676669",7.01,4270923235,-5.537],["rain","RAIN","Rain","https://coin-images.coingecko.com/coins/images/69134/large/Rain_logo_1_.png?1762952191",0.00580777,4149125423,-3.072],["litecoin","LTC","Litecoin","https://coin-images.coingecko.com/coins/images/2/large/litecoin.png?1696501400",53.05,4127055884,-4.918],["canton-network","CC","Canton","https://coin-images.coingecko.com/coins/images/70468/large/Canton-Ticker_%281%29.png?1762826299",0.097918,3917148725,-2.581],["avalanche-2","AVAX","Avalanche","https://coin-images.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png?1696512369",8.39,3725454572,-4.266],["sui","SUI","Sui","https://coin-images.coingecko.com/coins/images/26375/large/sui-ocean-square.png?1727791290",0.868925,3596517031,-5.98],["the-open-network","GRAM","Gram (prev. Toncoin)","https://coin-images.coingecko.com/coins/images/17980/large/Gram_Circular_Badge.png?1781524778",1.098,3130292877,-4.914],["hedera-hashgraph","HBAR","Hedera","https://coin-images.coingecko.com/coins/images/3688/large/hbar.png?1696504364",0.068713,3045867507,-4.912],["quant-network","QNT","Quant","https://coin-images.coingecko.com/coins/images/3370/large/5ZOu7brX_400x400.jpg?1696504070",189.02,2751452225,-6.596],["shiba-inu","SHIB","Shiba Inu","https://coin-images.coingecko.com/coins/images/11939/large/shiba.png?1696511800",4.61e-06,2715185822,-3.481],["bittensor","TAO","Bittensor","https://coin-images.coingecko.com/coins/images/28452/large/ARUsPeNQ_400x400.jpeg?1696527447",224.19,2622627490,-4.414],["crypto-com-chain","CRO","Cronos","https://coin-images.coingecko.com/coins/images/7310/large/cro_token_logo.png?1696507599",0.050369,2556803029,-3.285],["ethena","ENA","Ethena","https://coin-images.coingecko.com/coins/images/36530/large/ethena.png?1711701436",0.165743,2237529238,-7.818],["okb","OKB","OKB","https://coin-images.coingecko.com/coins/images/4463/large/WeChat_Image_20220118095654.png?1696505053",105.4,2213472674,-4.567],["pepe","PEPE","Pepe","https://coin-images.coingecko.com/coins/images/29850/large/pepe-token.jpeg?1696528776",5.05e-06,2123594714,1.808],["aave","AAVE","Aave","https://coin-images.coingecko.com/coins/images/12645/large/aave-token-round.png?1720472354",129.43,1998476881,-2.397],["memecore","M","MemeCore","https://coin-images.coingecko.com/coins/images/53247/large/square-bg-transparent.png?1752637478",0.832688,1910757959,0.749],["ondo-finance","ONDO","Ondo","https://coin-images.coingecko.com/coins/images/26580/large/ONDO.png?1696525656",0.377751,1839396898,-6.09],["pump-fun","PUMP","Pump.fun","https://coin-images.coingecko.com/coins/images/67164/large/pump.jpg?1751949376",0.00399204,1833039995,-6.763],["aster-2","ASTER","Aster","https://coin-images.coingecko.com/coins/images/69040/large/_ASTER.png?1757326782",0.688322,1770266862,-2.843],["bitway","BTW","Bitway","https://coin-images.coingecko.com/coins/images/71205/large/BTW_Token_200x200.png?1786291907",1.14,1717551450,10.656],["polkadot","DOT","Polkadot","https://coin-images.coingecko.com/coins/images/12171/large/polkadot.jpg?1766533446",0.931506,1593649413,-2.379],["sky","SKY","Sky","https://coin-images.coingecko.com/coins/images/39925/large/sky.jpg?1724827980",0.066359,1554176522,-0.884],["world-liberty-financial","WLFI","World Liberty Financial","https://coin-images.coingecko.com/coins/images/50767/large/wlfi.png?1756438915",0.04700239,1493744759,4.044],["morpho","MORPHO","Morpho","https://coin-images.coingecko.com/coins/images/29837/large/Morpho-token-icon.png?1726771230",2.09,1461206001,-7.171],["mantle","MNT","Mantle","https://coin-images.coingecko.com/coins/images/30980/large/MNT_Token_Logo.png?1765516974",0.441756,1458678612,-4.994],["htx-dao","HTX","HTX DAO","https://coin-images.coingecko.com/coins/images/35491/large/Frame_1321318576.png?1708908626",1.55e-06,1380434239,-0.822],["internet-computer","ICP","Internet Computer","https://coin-images.coingecko.com/coins/images/14495/large/Internet_Computer_logo.png?1696514180",2.46,1373050081,-6.846],["worldcoin-wld","WLD","Worldcoin","https://coin-images.coingecko.com/coins/images/31069/large/worldcoin.jpeg?1696529903",0.348752,1306167112,-7.027],["bitget-token","BGB","Bitget Token","https://coin-images.coingecko.com/coins/images/11610/large/Bitget_logo.png?1736925727",1.74,1217510448,-1.157],["arbitrum","ARB","Arbitrum","https://coin-images.coingecko.com/coins/images/16547/large/arb.jpg?1721358242",0.168627,1162193801,2.942],["just","JST","JUST","https://coin-images.coingecko.com/coins/images/11095/large/JUST.jpg?1696511035",0.141349,1133343094,-0.691],["ethereum-classic","ETC","Ethereum Classic","https://coin-images.coingecko.com/coins/images/453/large/ethereum-classic-logo.png?1696501717",7.12,1132358427,-4.559],["venice-token","VVV","Venice Token","https://coin-images.coingecko.com/coins/images/54023/large/VVV_Token_Transparent.png?1741856877",20.99,1026575498,-2.385],["gatechain-token","GT","Gate","https://coin-images.coingecko.com/coins/images/8183/large/200X200.png?1735246724",9.66,1010897938,-2.548],["kucoin-shares","KCS","KuCoin","https://coin-images.coingecko.com/coins/images/1047/large/sa9z79.png?1696502152",7.18,1002598352,-3.139],["polygon-ecosystem-token","POL","POL (ex-MATIC)","https://coin-images.coingecko.com/coins/images/32440/large/pol.png?1759114181",0.093627,996653446,-4.371],["algorand","ALGO","Algorand","https://coin-images.coingecko.com/coins/images/4380/large/download.png?1696504978",0.094975,862184169,-5.239],["lighter","LIT","Lighter","https://coin-images.coingecko.com/coins/images/71121/large/lighter.png?1765888098",3.44,858803258,0.613],["pi-network","PI","Pi Network","https://coin-images.coingecko.com/coins/images/54342/large/pi_network.jpg?1739347576",0.075507,857336887,-2.017],["kaspa","KAS","Kaspa","https://coin-images.coingecko.com/coins/images/25751/large/kaspa-icon-exchanges.png?1696524837",0.03044764,846290353,-4.838],["render-token","RENDER","Render","https://coin-images.coingecko.com/coins/images/11636/large/rndr.png?1696511529",1.56,832842317,-3.206],["jupiter-exchange-solana","JUP","Jupiter","https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489",0.248898,826184707,-4.646],["injective-protocol","INJ","Injective","https://coin-images.coingecko.com/coins/images/12882/large/Other_200x200.png?1738782212",8.15,815492026,-2.756],["cosmos","ATOM","Cosmos Hub","https://coin-images.coingecko.com/coins/images/1481/large/cosmos_hub.png?1696502525",1.41,763798313,-7.493],["nexo","NEXO","NEXO","https://coin-images.coingecko.com/coins/images/3695/large/CG-nexo-token-200x200_2x.png?1730414360",0.731629,731628939,-4.34],["filecoin","FIL","Filecoin","https://coin-images.coingecko.com/coins/images/12817/large/filecoin.png?1696512609",0.808681,683603635,-6.636],["midnight-3","NIGHT","Midnight","https://coin-images.coingecko.com/coins/images/71015/large/midnight.png?1765193080",0.03934225,653372478,-5.387],["layerzero","ZRO","LayerZero","https://coin-images.coingecko.com/coins/images/28206/large/ftxG9_TJ_400x400.jpeg?1696527208",1.62,648797139,-6.647],["xdce-crowd-sale","XDC","XDC Network","https://coin-images.coingecko.com/coins/images/2912/large/xdc-icon.png?1696503661",0.03220775,642437989,1.441],["blockstack","STX","Stacks","https://coin-images.coingecko.com/coins/images/2069/large/Stacks_Logo_png.png?1709979332",0.3386,636824758,-2.088],["pancakeswap-token","CAKE","PancakeSwap","https://coin-images.coingecko.com/coins/images/12632/large/pancakeswap-cake-logo_%281%29.png?1696512440",1.93,633494430,-3.563],["pearl-2","PEARL","Pearl","https://coin-images.coingecko.com/coins/images/102173580/large/pearl.png?1780324634",1.66,614942449,-0.271],["dash","DASH","Dash","https://coin-images.coingecko.com/coins/images/19/large/dash-logo.png?1696501423",45.7,589013477,-5.646],["ether-fi","ETHFI","Ether.fi","https://coin-images.coingecko.com/coins/images/35958/large/etherfi.jpeg?1710254562",0.582236,581383365,-2.14],["beldex","BDX","Beldex","https://coin-images.coingecko.com/coins/images/5111/large/Beldex.png?1696505631",0.071175,560269498,-1.696],["aptos","APT","Aptos","https://coin-images.coingecko.com/coins/images/26455/large/Aptos-Network-Profile-Picture_%281%29.png?1788259511",0.61399,542798585,-3.673],["pyth-network","PYTH","Pyth Network","https://coin-images.coingecko.com/coins/images/31924/large/pyth.png?1701245725",0.066232,521571933,-0.717],["flare-networks","FLR","Flare","https://coin-images.coingecko.com/coins/images/28624/large/FLR-icon200x200.png?1696527609",0.00578704,507704366,-4.931],["bianrensheng","\u5e01\u5b89\u4eba\u751f","\u5e01\u5b89\u4eba\u751f (BinanceLife)","https://coin-images.coingecko.com/coins/images/69848/large/%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F.png?1759839225",0.494638,494637568,-3.516],["raydium","RAY","Raydium","https://coin-images.coingecko.com/coins/images/13928/large/PSigc4ie_400x400.jpg?1696513668",1.78,480413444,1.544],["vechain","VET","VeChain","https://coin-images.coingecko.com/coins/images/1167/large/VET.png?1742383283",0.00554017,476371596,-4.985],["a7a5","A7A5","A7A5","https://coin-images.coingecko.com/coins/images/66657/large/A7A5_200.png?1750163839",0.01208587,474307887,-0.624],["stable-2","STABLE","\u200b\u200bStable","https://coin-images.coingecko.com/coins/images/69242/large/stable-logotype-framed-square-light.png?1762753913",0.02572689,463055775,-9.86],["celestia","TIA","Celestia","https://coin-images.coingecko.com/coins/images/31967/large/tia.jpg?1696530772",0.432095,427491148,-5.644],["pudgy-penguins","PENGU","Pudgy Penguins","https://coin-images.coingecko.com/coins/images/52622/large/PUDGY_PENGUINS_PENGU_PFP.png?1733809110",0.00672745,422890333,-6.755],["curve-dao-token","CRV","Curve DAO","https://coin-images.coingecko.com/coins/images/12124/large/Curve.png?1696511967",0.261624,414556984,-4.916],["pieverse","PIEVERSE","Pieverse","https://coin-images.coingecko.com/coins/images/68773/large/pieverse.png?1756546685",1.4,384921758,6.004],["virtual-protocol","VIRTUAL","Virtuals Protocol","https://coin-images.coingecko.com/coins/images/34057/large/LOGOMARK.png?1708356054",0.580642,382286208,-3.553],["hash-2","HASH","Provenance Blockchain","https://coin-images.coingecko.com/coins/images/66154/large/Hastra_Icon.png?1748497203",0.00634056,379714494,6.226],["grass","GRASS","Grass","https://coin-images.coingecko.com/coins/images/40094/large/Grass.jpg?1725697048",0.49829,359746166,-10.876],["kinesis-gold","KAU","Kinesis Gold","https://coin-images.coingecko.com/coins/images/29788/large/kau-currency-ticker.png?1696528718",130.86,358454091,-2.015],["bitcoin-cash-sv","BSV","Bitcoin SV","https://coin-images.coingecko.com/coins/images/6799/large/BSV.png?1696507128",17.26,346996363,-1.332],["fetch-ai","FET","Artificial Superintelligence Alliance","https://coin-images.coingecko.com/coins/images/5681/large/ASI.png?1719827289",0.149474,345510511,-4.712],["bittorrent","BTT","BitTorrent","https://coin-images.coingecko.com/coins/images/22457/large/btt_logo.png?1696521780",3.55399e-07,343108169,-2.434],["official-trump","TRUMP","Official Trump","https://coin-images.coingecko.com/coins/images/53746/large/trump.png?1737171561",1.21,342448466,-3.572],["derive","DRV","Derive","https://coin-images.coingecko.com/coins/images/52889/large/Token_Logo.png?1734601695",0.320595,340553339,-12.477],["spx6900","SPX","SPX6900","https://coin-images.coingecko.com/coins/images/31401/large/centeredcoin_%281%29.png?1737048493",0.355578,331038379,-5.692],["falcon-finance-ff","FF","Falcon Finance","https://coin-images.coingecko.com/coins/images/69121/large/ff.png?1757573403",0.087981,311991757,-1.564],["sei-network","SEI","Sei","https://coin-images.coingecko.com/coins/images/28205/large/Sei_Logo_-_Transparent.png?1696527207",0.04630733,311802659,-5.168],["starknet","STRK","Starknet","https://coin-images.coingecko.com/coins/images/26433/large/starknet.png?1696525507",0.04050357,310452950,-7.41],["gnosis","GNO","Gnosis","https://coin-images.coingecko.com/coins/images/662/large/logo_square_simple_300px.png?1696501854",113.97,300833375,1.254],["sun-token","SUN","Sun Token","https://coin-images.coingecko.com/coins/images/12424/large/RSFOmQ.png?1696512245",0.0155398,298596493,-0.734]];
+  var STABLE = /^(USDT|USDC|DAI|FDUSD|USDE|TUSD|PYUSD|USDS|BUSD|USD1|RLUSD|FRAX|USDD|GUSD|EURC|EURS|USDX|USDF|USDG|USDTB|BFUSD|SUSDE|SUSDS|USD0|LUSD|CRVUSD|GHO|XAUT|PAXG|BSC-USD|USDP|USDB|USDA|DOLA|USDL|USDY|BUIDL|USTB|USYC|OUSG|FDIT|USX|AUSD|DEUSD|USR|RUSD|FIGR_HELOC)$/;
+  var STOCK = /\btokenized\s+(b?stocks?|etfs?)\b|\btokenized\s+assets\s*\(ondo\)|\bpre-ipo\s+stock\b|\(xstock\)/i;
+  function fromRows(rows) {
+    var seen = {};
+    return rows.filter(function (r) {
+      var n = String(r.name || '').toLowerCase();
+      if (!r || !(r.mcap > 0) || seen[r.id] || STABLE.test(String(r.sym || '').toUpperCase()) || STOCK.test(r.name || '')) return false;
+      if (/stablecoin|\busd\b|dollar|tether gold|pax gold|\beuro\b/.test(n) && !/wrapped|staked/.test(n)) return false;
+      var sp = (r.spark || []).filter(function (v) { return v > 0; });   // the app's last rule: a price that hardly moved all week is pegged
+      if (sp.length >= 8 && (Math.max.apply(null, sp) - Math.min.apply(null, sp)) / Math.min.apply(null, sp) < 0.015) return false;
+      if (/USD[A-Z0-9]?$/.test(String(r.sym || '').toUpperCase()) && r.price >= 0.9 && r.price <= 1.1) return false;
+      return (seen[r.id] = 1);
+    }).sort(function (a, b) { return (a.rank || 1e9) - (b.rank || 1e9); }).slice(0, 100)
+      .map(function (r) { return { id: r.id, sym: r.sym, name: r.name, img: r.img, price: r.price, mcap: r.mcap, v: r.ch24 }; });
+  }
+  function load() {
+    var q = new URLSearchParams(location.search);
+    var inline = function (why) { return { src: 'fixture copy (tests/market_snap_fixture.json, Nov 6 2026)' + (why ? ' — ' + why : ''), items: INLINE.map(function (a) { return { id: a[0], sym: a[1], name: a[2], img: a[3], price: a[4], mcap: a[5], v: a[6] }; }) }; };
+    if (q.get('data') === 'fixture') return Promise.resolve(inline(''));
+    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 20000);
+    return fetch(SNAP, { cache: 'no-cache', signal: ctl && ctl.signal }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { clearTimeout(t); var it = fromRows((j && j.top) || []); if (it.length < 20) throw new Error('short'); return { src: 'snapshot ' + (j.updated || ''), items: it }; })
+      .catch(function (e) { clearTimeout(t); return inline('snapshot unreachable here'); });
+  }
+
+  // ── the engine ───────────────────────────────────────────────────────────────────────────────────────────────
+  var Q = new URLSearchParams(location.search);
+  var AR = Q.get('lang') === 'ar';
+  if (AR) { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; }
+  var cv = document.getElementById('lbCv'), box = document.getElementById('lbBox'), ctx = cv.getContext('2d');
+  var ro = document.getElementById('lbRo'), info = document.getElementById('lbInfo'), srcEl = document.getElementById('lbSrc'), sp = document.getElementById('lbSpeed');
+  if (Q.get('speed') != null) sp.value = Q.get('speed');
+  var RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var W = 0, H = 0, DPR = 1, B = [], sel = null;
+  // measurement switches (the lab only): ?hz=30 draws every other frame (physics stays 60 steps a second); ?dpr=2 caps the pixel ratio
+  var HZ = Q.get('hz') === '30' ? 30 : 60, DPR_CAP = +Q.get('dpr') > 0 ? +Q.get('dpr') : 3, odd = false;
+  var PAD = 4, STIFF = 0.35, ITER = 3, GATE = 8, DT = 1000 / 60;
+  var FONT = 'Inter, "IBM Plex Sans Arabic", system-ui, sans-serif';
+  // motion by the slider: calm (0) → lively (100). Damping 0.91 … 0.95, the wander force 0.004 … 0.05 px/step²
+  function speed() { var s = Math.max(0, Math.min(100, +sp.value || 0)) / 100; return { damp: 0.91 + 0.04 * s, force: 0.004 + 0.046 * s * s }; }
+
+  // logos: the rows' own https img. Asked with CORS first (CoinMarketCap's logo host sends Access-Control-Allow-Origin, checked
+  // 9 Dec 2026), so its tone can be read once — the app's logoTone: near-white → a dark plate, near-black or ordinary → white;
+  // a host without CORS is asked again plainly (display only, tone unknown → the white plate). One that fails is never asked again.
+  var IMG = {};
+  function tone(im) {
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 24; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 24, 24);
+      var d = g.getImageData(0, 0, 24, 24).data, n = 0, w = 0, k = 0;
+      for (var i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; n++; if (d[i] >= 200 && d[i + 1] >= 200 && d[i + 2] >= 200) w++; if (d[i] <= 56 && d[i + 1] <= 56 && d[i + 2] <= 56) k++; }
+      return n < 12 ? 'o' : w >= 0.8 * n ? 'w' : k >= 0.8 * n ? 'k' : 'o';
+    } catch (e) { return null; }
+  }
+  function logo(url) {
+    if (!/^https:\/\//.test(url || '')) return null;
+    if (IMG[url]) return IMG[url];
+    var o = IMG[url] = { im: null, ok: false, bad: false, tone: null };
+    var redo = function () { B.forEach(function (b) { if (b.img === url) b.spr = null; }); kick(); };
+    var get = function (cors) {
+      var im = new Image(); im.decoding = 'async'; im.referrerPolicy = 'no-referrer'; if (cors) im.crossOrigin = 'anonymous';
+      im.onload = function () { o.im = im; o.ok = im.naturalWidth > 0; if (cors) o.tone = tone(im); redo(); };
+      im.onerror = function () { if (cors) get(false); else { o.bad = true; redo(); } };
+      im.src = url;
+    };
+    get(true); return o;
+  }
+
+  // label tiers, as bbTier: logo + ticker + change · logo + ticker · the logo alone — every line inside its chord, never cut
+  function fit(b, r) {
+    var lg = b.lg && b.lg.ok ? b.lg : null, fs = bbFs(r), L = Math.max(14, Math.min(28, Math.round(r * 0.55)));
+    ctx.font = '700 ' + fs + 'px ' + FONT; var wT = ctx.measureText(b.sym).width;
+    ctx.font = '600 11px ' + FONT; var wC = ctx.measureText(b.pct).width;
+    var chord = function (y) { return 2 * Math.sqrt(Math.max(0, r * r - y * y)); };
+    var stack = function (parts) {   // parts: [{h, w}] → fits?
+      var tot = 0; parts.forEach(function (p, i) { tot += p.h + (i ? 1 : 0); });
+      var y = -tot / 2, ok = true, ys = [];
+      parts.forEach(function (p) { var y2 = y + p.h, yy = Math.max(Math.abs(y), Math.abs(y2)); if (p.w + 2 > chord(yy)) ok = false; ys.push(y + p.h / 2); y = y2 + 1; });
+      return ok ? ys : null;
+    };
+    var tryTier = function (fsT, withC) {
+      ctx.font = '700 ' + fsT + 'px ' + FONT; var w = ctx.measureText(b.sym).width;
+      var parts = []; if (lg) parts.push({ h: L + 1, w: L }); parts.push({ h: fsT * 1.05, w: w }); if (withC) parts.push({ h: 11 * 1.05, w: wC });
+      var ys = stack(parts); return ys ? { fs: fsT, ys: ys, L: L, c: withC } : null;
+    };
+    var t = tryTier(fs, true) || (fs > 11 && tryTier(11, true));
+    if (t) return { tier: 'full', fs: t.fs, ys: t.ys, L: L };
+    t = tryTier(fs, false) || (fs > 11 && tryTier(11, false));
+    if (t) return { tier: 'name', fs: t.fs, ys: t.ys, L: L };
+    return { tier: 'logo', L: Math.max(12, Math.min(32, Math.floor(r * 2 * 0.72))) };
+  }
+
+  // one bubble's picture, drawn once into its own canvas at the screen's pixel ratio (glass body, top light, rim, foot shade,
+  // logo on its plate, ticker and change) — a frame only copies these pictures
+  function sprite(b) {
+    var r = b.r, k = b.k, c = COL[k][0], ink = COL[k][1], m = 3, S = Math.ceil((2 * r + 2 * m) * DPR);
+    var cn = document.createElement('canvas'); cn.width = cn.height = S;
+    var g = cn.getContext('2d'); g.scale(DPR, DPR); g.translate(r + m, r + m);
+    g.save(); g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.clip();
+    var gr = g.createRadialGradient(0, 0, 0, 0, 0, r); gr.addColorStop(0, rgba(c, BODY_A[k])); gr.addColorStop(0.62, rgba(c, BODY_A[k])); gr.addColorStop(1, rgba(c, 0.96));
+    g.fillStyle = gr; g.fillRect(-r, -r, 2 * r, 2 * r);
+    g.save(); g.translate(0, -0.8 * r); g.scale(1, 0.34 / 0.62);   // the soft light near the top (ellipse 62% × 34% at 50% 10%)
+    var hl = g.createRadialGradient(0, 0, 0, 0, 0, 1.24 * r); hl.addColorStop(0, 'rgba(255,255,255,.16)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.fillRect(-1.3 * r, -1.3 * r, 2.6 * r, 2.6 * r); g.restore();
+    var dark = ink !== '#fff', ft = g.createLinearGradient(0, r - 9, 0, r);   // the foot: a shade under white ink, a glint under dark ink
+    ft.addColorStop(0, dark ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)'); ft.addColorStop(1, dark ? 'rgba(255,255,255,.28)' : 'rgba(0,0,0,.32)');
+    g.fillStyle = ft; g.fillRect(-r, r - 9, 2 * r, 9);
+    g.restore();
+    g.beginPath(); g.arc(0, 0, r - 0.75, 0, Math.PI * 2); g.lineWidth = 1.5; g.strokeStyle = c; g.stroke();
+    var f = fit(b, r); b.tier = f.tier;
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var drawLogo = function (cy, L) {
+      var o = b.lg; if (!o || !o.ok) return false;
+      var wl = o.tone === 'w'; g.save(); g.beginPath(); g.arc(0, cy, L / 2, 0, Math.PI * 2); g.fillStyle = wl ? '#1e293b' : '#fff'; g.fill(); if (wl) { g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,.4)'; g.stroke(); } g.clip();
+      var p = L >= 16 ? 2 : 1; g.drawImage(o.im, -L / 2 + p, cy - L / 2 + p, L - 2 * p, L - 2 * p); g.restore(); return true;
+    };
+    if (f.tier === 'logo') {
+      if (!drawLogo(0, f.L)) {   // no logo: its letters, fitted to the disc (up to 4 at 16 … 11 px, else 1–2 at 11, else none)
+        var done = false;
+        for (var n = Math.min(4, b.sym.length); n >= 1 && !done; n--) for (var fz = 16; fz >= 11 && !done; fz--) {
+          if (n > 2 && fz < 11) break; g.font = '700 ' + fz + 'px ' + FONT; var s = b.sym.slice(0, n), w = g.measureText(s).width;
+          if (w + 2 <= 2 * Math.sqrt(Math.max(0, r * r - (fz * 0.55) * (fz * 0.55)))) { g.fillText(s, 0, 0.5); done = true; }
+          if (n <= 2) break;
+        }
+      }
+    } else {
+      var i = 0;
+      if (b.lg && b.lg.ok) drawLogo(f.ys[i++] - 0.5, f.L);
+      g.font = '700 ' + f.fs + 'px ' + FONT; g.fillText(b.sym, 0, f.ys[i++] + 0.5);
+      if (f.tier === 'full') { g.font = '600 11px ' + FONT; g.fillText(b.pct, 0, f.ys[i] + 0.5); }
+    }
+    b.spr = cn; b.sprR = r; b.sprM = m;
+  }
+
+  function resize() {
+    var rc = box.getBoundingClientRect(), w0 = W, h0 = H;
+    W = Math.max(1, rc.width); H = Math.max(1, rc.height); DPR = Math.min(DPR_CAP, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    if (!B.length) return;
+    sizes(B, W, H);
+    B.forEach(function (b) { if (w0) { b.x *= W / w0; b.y *= H / h0; b.px = b.x; b.py = b.y; } b.r = b.tr; b.spr = null; });
+    settle(80); kick();
+  }
+
+  // the first places: a low-discrepancy (R2) spread over the box, the biggest first, on the reading side; then settled
+  function place() {
+    var g = 1.32471795724474602596, a1 = 1 / g, a2 = 1 / (g * g);
+    B.slice().sort(function (a, b) { return b.tr - a.tr; }).forEach(function (b, i) {
+      var u = (0.5 + a1 * (i + 1)) % 1, v = (0.5 + a2 * (i + 1)) % 1;
+      u = 0.15 + 0.7 * u * (0.55 + 0.45 * i / B.length) / 1;   // big ones a little toward the reading side's start
+      var x = b.tr + u * (W - 2 * b.tr); b.x = AR ? W - x : x; b.y = b.tr + v * (H - 2 * b.tr); b.px = b.x; b.py = b.y; b.r = b.tr;
+    });
+    settle(240);
+  }
+  function settle(n) { var s = { damp: 0.5, force: 0 }; for (var i = 0; i < n; i++) physics(s, 0, true); }
+
+  // ── physics: velocity, damping, soft collisions weighted by mass (m = r²), wander, walls (positions-based, v = x − x₀) ──
+  var drag = null, T = 0;
+  function physics(s, t, quiet) {
+    var i, j, a, b, n = B.length;
+    for (i = 0; i < n; i++) {
+      b = B[i]; b.r += (b.tr - b.r) * 0.14;
+      if (drag && drag.on && drag.b === b) continue;
+      b.px = b.x; b.py = b.y;
+      if (!quiet && s.force) {
+        b.vx += s.force * (Math.cos(t * b.f1 + b.p1) + 0.6 * Math.cos(t * b.f3 + b.p3));
+        b.vy += s.force * (Math.sin(t * b.f2 + b.p2) + 0.6 * Math.sin(t * b.f4 + b.p4));
+      }
+      b.vx *= s.damp; b.vy *= s.damp; b.x += b.vx; b.y += b.vy;
+    }
+    var D = drag && drag.on ? drag.b : null;
+    for (var it = 0; it < ITER; it++) {
+      for (i = 0; i < n; i++) {
+        a = B[i];
+        for (j = i + 1; j < n; j++) {
+          b = B[j];
+          var dx = b.x - a.x, md = a.r + b.r + PAD; if (dx > md || dx < -md) continue;
+          var dy = b.y - a.y; if (dy > md || dy < -md) continue;
+          var d2 = dx * dx + dy * dy; if (d2 >= md * md) continue;
+          var d = Math.sqrt(d2); if (d < 0.01) { dx = 0.01; dy = 0; d = 0.01; }
+          var o = (md - d) * STIFF, nx = dx / d, ny = dy / d, wa, wb;
+          if (a === D) { wa = 0; wb = 1; } else if (b === D) { wa = 1; wb = 0; }
+          else { var ma = a.r * a.r, mb = b.r * b.r; wa = mb / (ma + mb); wb = ma / (ma + mb); }
+          a.x -= nx * o * wa; a.y -= ny * o * wa; b.x += nx * o * wb; b.y += ny * o * wb;
+        }
+      }
+      for (i = 0; i < n; i++) {   // walls: inside the box, 4 px from its edge
+        a = B[i]; if (a === D) continue; var m = 4;
+        if (a.x < a.r + m) a.x = a.r + m; else if (a.x > W - a.r - m) a.x = W - a.r - m;
+        if (a.y < a.r + m) a.y = a.r + m; else if (a.y > H - a.r - m) a.y = H - a.r - m;
+      }
+    }
+    for (i = 0; i < n; i++) {   // the velocity the step really made (collisions pass momentum on); a wall bounces a little
+      b = B[i]; if (b === D) continue;
+      var vx = b.x - b.px, vy = b.y - b.py;
+      if ((b.x <= b.r + 4.01 && vx < 0) || (b.x >= W - b.r - 4.01 && vx > 0)) vx = -vx * 0.4;
+      if ((b.y <= b.r + 4.01 && vy < 0) || (b.y >= H - b.r - 4.01 && vy > 0)) vy = -vy * 0.4;
+      var sp2 = vx * vx + vy * vy; if (sp2 > 900) { var f = 30 / Math.sqrt(sp2); vx *= f; vy *= f; }
+      b.vx = vx; b.vy = vy;
+    }
+  }
+  function energy() { var e = 0; B.forEach(function (b) { e += b.vx * b.vx + b.vy * b.vy; }); return e; }
+
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    for (var i = 0; i < B.length; i++) {
+      var b = B[i];
+      if (!b.spr || Math.abs(b.sprR - b.r) > 0.5) { b.r = Math.abs(b.tr - b.r) < 0.5 ? b.tr : b.r; sprite(b); }
+      var o = b.sprR + b.sprM;
+      ctx.drawImage(b.spr, Math.round((b.x - o) * DPR), Math.round((b.y - o) * DPR));
+    }
+    var h = sel || (drag && drag.on ? drag.b : null);
+    if (h) {
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 2.5, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 4.5, 0, Math.PI * 2); ctx.lineWidth = 1.5; ctx.strokeStyle = '#7c3aed'; ctx.stroke();
+    }
+  }
+
+  // ── the loop: one rAF; none at all when the page is hidden, the box is off the screen, or (reduced motion / still) at rest ──
+  var raf = 0, last = 0, acc = 0, visible = true, LAB = window.__lab = { frames: 0, steps: 0, cost: [], fps: 0, src: '', rm: RM.matches };
+  var fpsN = 0, fpsT = 0, costSum = 0, costN = 0;
+  function live() { return visible && !document.hidden; }
+  function moving() { var s = speed(); return (drag && drag.on) || (!RM.matches && s.force > 0) || energy() > 0.002 || B.some(function (b) { return Math.abs(b.tr - b.r) > 0.3; }); }
+  function kick() { if (!raf && live() && B.length) { last = 0; raf = requestAnimationFrame(frame); } }
+  function frame(now) {
+    raf = 0; if (!live()) return;
+    var t0 = performance.now();
+    if (!last) last = now - DT;
+    acc += Math.min(now - last, 100); last = now;
+    var s = speed(); if (RM.matches) s = { damp: 0.8, force: 0 };
+    var nst = 0; while (acc >= DT && nst < 4) { T += DT / 1000; physics(s, T, false); acc -= DT; nst++; LAB.steps++; }
+    if (nst === 4) acc = 0;
+    odd = !odd; if (HZ === 30 && odd && !(drag && drag.on)) { if (moving()) raf = requestAnimationFrame(frame); return; }
+    draw();
+    var c = performance.now() - t0; costSum += c; costN++; LAB.cost.push(c); if (LAB.cost.length > 600) LAB.cost.shift();
+    LAB.frames++; fpsN++;
+    if (now - fpsT >= 500) {
+      LAB.fps = fpsT ? Math.round(fpsN * 1000 / (now - fpsT)) : 0; fpsN = 0; fpsT = now;
+      ro.textContent = (LAB.fps ? LAB.fps + ' fps' : '') + ' · ' + (costSum / Math.max(1, costN)).toFixed(2) + ' ms/frame (script+draw) · ' + B.length + ' bubbles · DPR ' + DPR + (RM.matches ? ' · reduced motion: still' : '');
+      costSum = 0; costN = 0;
+    }
+    if (moving()) raf = requestAnimationFrame(frame);
+    else ro.textContent = 'at rest · no frames' + (RM.matches ? ' · reduced motion' : '');
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else kick(); });
+  if (window.IntersectionObserver) new IntersectionObserver(function (es) { visible = es[es.length - 1].isIntersecting; if (!visible) { cancelAnimationFrame(raf); raf = 0; } else kick(); }).observe(cv);
+  if (RM.addEventListener) RM.addEventListener('change', function () { LAB.rm = RM.matches; kick(); });
+  sp.addEventListener('input', kick);
+  var rt = 0; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(resize, 120); });
+
+  // ── pointer: a press on a bubble; > 8 px of movement = a drag (the bubble follows, its mass infinite), else a tap ──
+  function at(x, y) { for (var i = B.length - 1; i >= 0; i--) { var b = B[i]; if ((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) <= b.r * b.r) return b; } return null; }
+  function pos(e) { var rc = cv.getBoundingClientRect(); return { x: e.clientX - rc.left, y: e.clientY - rc.top }; }
+  cv.addEventListener('pointerdown', function (e) {
+    if (drag) { if (e.pointerId !== drag.id) { drag.multi = true; } return; }   // a second finger: the first one's tap is cancelled
+    var p = pos(e), b = at(p.x, p.y); if (!b) { sel = null; info.textContent = ''; kick(); return; }
+    drag = { id: e.pointerId, b: b, x0: p.x, y0: p.y, ox: b.x - p.x, oy: b.y - p.y, on: false, hist: [] };
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var p = pos(e);
+    if (!drag.on && Math.hypot(p.x - drag.x0, p.y - drag.y0) > GATE) { drag.on = true; cv.classList.add('lb-drag'); sel = null; info.textContent = ''; }
+    if (!drag.on) return;
+    var b = drag.b, x = Math.max(b.r + 4, Math.min(W - b.r - 4, p.x + drag.ox)), y = Math.max(b.r + 4, Math.min(H - b.r - 4, p.y + drag.oy));
+    drag.hist.push({ t: performance.now(), x: x, y: y }); if (drag.hist.length > 8) drag.hist.shift();
+    b.px = b.x; b.py = b.y; b.x = x; b.y = y; kick();
+  });
+  function end(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var d = drag; drag = null; cv.classList.remove('lb-drag');
+    try { cv.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (d.on) {   // the throw: the pointer's speed over its last ~80 ms, in px per 60 Hz step
+      var h = d.hist, now = performance.now(), k = h.length - 1; while (k > 0 && now - h[k - 1].t < 80) k--; k = Math.max(0, Math.min(k, h.length - 2));   // (at least the two last samples)
+      var dt = Math.max(8, (h.length ? h[h.length - 1].t : now) - (h[k] ? h[k].t : now));
+      var vx = h.length > 1 ? (h[h.length - 1].x - h[k].x) / dt * DT : 0, vy = h.length > 1 ? (h[h.length - 1].y - h[k].y) / dt * DT : 0;
+      if (now - (h.length ? h[h.length - 1].t : 0) > 120) { vx = 0; vy = 0; }   // held still before letting go: no throw
+      d.b.vx = vx; d.b.vy = vy; d.b.px = d.b.x - vx; d.b.py = d.b.y - vy;
+    } else if (e.type === 'pointerup' && !d.multi) tap(d.b);
+    kick();
+  }
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('lostpointercapture', function (e) { if (drag && e.pointerId === drag.id) end({ pointerId: e.pointerId, type: 'pointercancel' }); });
+  function money(v) { if (!(v > 0)) return '—'; if (v >= 1e12) return '$' + (v / 1e12).toFixed(2) + 'T'; if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B'; return '$' + (v / 1e6).toFixed(0) + 'M'; }
+  function price(v) { if (!(v > 0)) return '—'; if (v >= 1000) return '$' + Math.round(v).toLocaleString('en-US'); if (v >= 1) return '$' + v.toFixed(2); var d = Math.min(10, 2 - Math.floor(Math.log10(v))); return '$' + v.toFixed(d).replace(/0+$/, '').replace(/\.$/, ''); }
+  function tap(b) {
+    sel = sel === b ? null : b;
+    info.textContent = sel ? b.sym + ' · ' + b.name + ' · ' + price(b.price) + ' · ' + pctTxt(b.v, 2) + ' 24h · market cap ' + money(b.mcap) + ' · tier: ' + b.tier : '';
+    kick();
+  }
+
+  // ── start ──
+  function rnd(seed) { var h = 2166136261; for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); } return function () { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
+  var fontsReady = document.fonts && document.fonts.load ? Promise.all(['700 16px Inter', '600 11px Inter'].map(function (f) { return document.fonts.load(f); })).catch(function () {}) : Promise.resolve();
+  Promise.all([load(), fontsReady]).then(function (res) {
+    var d = res[0]; LAB.src = d.src; srcEl.textContent = 'Data: ' + d.src + ' · ink contrast ' + INK_CR.join(' · ');
+    B = d.items.map(function (x) {
+      var R = rnd(String(x.id)), k = step(x.v, E24, 1);
+      return { id: x.id, sym: String(x.sym || '').toUpperCase(), name: x.name || '', img: x.img, price: x.price, mcap: x.mcap, v: x.v, k: k, pct: pctTxt(x.v, 1),
+        lg: logo(x.img), vx: 0, vy: 0, x: 0, y: 0, px: 0, py: 0, r: 0, tr: 0,
+        f1: 0.15 + 0.25 * R(), f2: 0.15 + 0.25 * R(), f3: 0.5 + 0.4 * R(), f4: 0.5 + 0.4 * R(), p1: 6.283 * R(), p2: 6.283 * R(), p3: 6.283 * R(), p4: 6.283 * R() };
+    });
+    var rc = box.getBoundingClientRect(); W = Math.max(1, rc.width); H = Math.max(1, rc.height); DPR = Math.min(DPR_CAP, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    sizes(B, W, H); place();
+    LAB.ready = true; draw(); kick();
+  });
+  LAB.overlap = function () { var m = 0; for (var i = 0; i < B.length; i++) for (var j = i + 1; j < B.length; j++) { var a = B[i], b = B[j]; m = Math.max(m, a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y)); } return m; };
+  LAB.tiers = function () { var t = {}; B.forEach(function (b) { t[b.tier] = (t[b.tier] || 0) + 1; }); return t; };
+  LAB.bubbles = function () { return B.map(function (b) { return { id: b.id, sym: b.sym, x: b.x, y: b.y, r: b.r, vx: b.vx, vy: b.vy, tier: b.tier }; }); };
+  LAB.inkContrast = INK_CR;
+})();
+</script>
+</body>
+</html>

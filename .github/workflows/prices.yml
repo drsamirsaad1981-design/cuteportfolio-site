@@ -2,7 +2,7 @@
 # Actions minutes are free. Written from the private repo's tools/public/workflows/ by "Publish site" — never edit it here.
 # Who starts it: the schedule below, and the Worker's "run it now" request every half hour (JOB_HOME in tools/worker/snap.mjs).
 # The Worker accepts this file's token only: this repo by name AND GitHub's number for it, main, prices.yml.
-# Its secrets: CMC_API_KEY, METALCHARTS_KEY, SOSO_API_KEY, and SNAP_CACHE_KEY — any long random text: the job's private
+# Its secrets: CMC_API_KEY, METALCHARTS_KEY, SOSO_API_KEY, CG_API_KEY (CoinGecko's paid key — the shadow below), and SNAP_CACHE_KEY — any long random text: the job's private
 #   state (CoinMarketCap's and the exchanges' numbers) is kept in the Actions cache, and in a PUBLIC repo a pull request
 #   from a fork can read the base branch's caches — so the state is kept ENCRYPTED with this key (a fork's run gets no secrets).
 # Settings → Actions → General → "Fork pull request workflows": approval required for ALL outside collaborators.
@@ -119,3 +119,50 @@ jobs:
       - name: Telegram alerts (sent by the bot)
         continue-on-error: true
         run: node tools/snap-sync.mjs alerts
+      # 🦎 PHASE 1 of the CoinGecko move — a SHADOW beside the live job, for a few days of comparing. It runs LAST, after the live
+      # state is kept and the alerts are asked, so it can never delay them: CoinGecko's lists go to out-shadow/ (never out/, never
+      # the prices branch), are compared with this run's CoinMarketCap snapshot, and are kept in the Worker under private names
+      # (the job's token reads them back; the owner reads the report only). Each step may fail; the live job never notices.
+      #   · the shadow's and the comparison's logs are masked like every data step — the report lives in the Worker's KV only
+      #   · its own small state (the token-stock id set) is kept encrypted in a cache of its own (cgstate-)
+      - name: CoinGecko shadow — its kept state
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: cgstate.enc
+          key: cgstate-${{ github.run_id }}
+          restore-keys: cgstate-
+      - name: CoinGecko shadow
+        run: |
+          if [ -f cgstate.enc ] && [ -n "$SNAP_CACHE_KEY" ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in cgstate.enc | tar -xz || echo "the shadow's kept state could not be opened"; fi
+          rm -f cgstate.enc
+          node tools/cg-market.mjs shadow out out-shadow 2>&1 | sed -E "$MASK"
+        env:
+          CG_SHADOW: '1'
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+          SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
+        continue-on-error: true
+        timeout-minutes: 2
+      - name: …compared with the live snapshot
+        run: node tools/cg-compare.mjs out out-shadow 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+        timeout-minutes: 1
+      - name: …kept in the Worker (private)
+        run: node tools/snap-sync.mjs push-shadow out-shadow
+        continue-on-error: true
+        timeout-minutes: 2
+      - name: …and its state (encrypted)
+        if: always()
+        continue-on-error: true
+        env:
+          SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
+        run: |
+          if [ -z "$SNAP_CACHE_KEY" ] || [ ! -f out-shadow/cg-state.json ]; then exit 0; fi
+          tar -cz out-shadow/cg-state.json | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out cgstate.enc
+      - name: …in its cache
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: cgstate.enc
+          key: cgstate-${{ github.run_id }}-${{ github.run_attempt }}

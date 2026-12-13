@@ -14,6 +14,7 @@ const BN = process.env.BN_API || "https://data-api.binance.vision/api/v3";
 const CMC_PRO = process.env.CMC_PRO || "https://pro-api.coinmarketcap.com";
 const CMC_PUB = process.env.CMC_PUB || "https://pro-api.coinmarketcap.com/public-api";
 const CMC_KEY = process.env.CMC_API_KEY || "";
+const MARKET_SRC = process.env.MARKET_SRC === "cg" ? "cg" : "cmc";
 const cmcOk = (j) => j && j.data && (!j.status || +j.status.error_code === 0);
 async function cmc(p) {
   if (CMC_KEY) {
@@ -121,8 +122,44 @@ async function main() {
     oldBig = JSON.parse(fs.readFileSync(path.join(OUT, "top500.json"), "utf8")).top || [];
   } catch (_) {
   }
-  let all = [], big = [], list500 = [];
-  if (CMC_KEY) list500 = await cmcRaw(`/v1/cryptocurrency/listings/latest?start=1&limit=500&convert=USD&sort=market_cap&cryptocurrency_type=all`) || [];
+  let all = [], big = [], list500 = [], cgRun = null;
+  if (MARKET_SRC === "cg") try {
+    const CG = await import("./cg-market.mjs");
+    const cgState = path.join(OUT, "cg-state.json");
+    let st = {};
+    try {
+      st = JSON.parse(fs.readFileSync(cgState, "utf8")) || {};
+    } catch (_) {
+    }
+    const api = CG.client({ key: process.env.CG_API_KEY || "", log, budget: +process.env.CG_BUDGET || CG.BUDGET });
+    cgRun = await CG.marketStep({ api, M: appMarket(), state: st, known: CG.knownFrom(old, { top: oldBig }, idmap), oldStocks: old.stocks || [], nowMs, log });
+    if (cgRun.rows.length >= 100) fs.writeFileSync(cgState, JSON.stringify(cgRun.state));
+    log("coingecko calls this run:", api.calls);
+  } catch (e) {
+    log("coingecko:", e.message);
+  }
+  if (cgRun && cgRun.rows.length >= 100) {
+    all = cgRun.top;
+    big = cgRun.big.slice(0, 400);
+    snap.top = all;
+    snap.parts.top = now;
+    fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: big }));
+    if (cgRun.stocks.length) {
+      snap.stocks = cgRun.stocks;
+      snap.parts.stocks = now;
+    } else if (old.stocks) snap.stocks = old.stocks;
+    if (cgRun.global) {
+      snap.global = { ...cgRun.global, cg: { mcap: cgRun.global.mcap, vol: cgRun.global.vol, ch: cgRun.global.mcapCh24 } };
+      snap.parts.dom = now;
+    }
+    log("top (CoinGecko):", cgRun.rows.length, "coins");
+  } else if (MARKET_SRC === "cg") {
+    all = snap.top;
+    big = oldBig;
+    if (old.stocks) snap.stocks = old.stocks;
+    log("top: CoinGecko no answer, kept the last lists");
+  }
+  if (CMC_KEY && MARKET_SRC === "cmc") list500 = await cmcRaw(`/v1/cryptocurrency/listings/latest?start=1&limit=500&convert=USD&sort=market_cap&cryptocurrency_type=all`) || [];
   if (list500.length) {
     const MK = appMarket(), n0 = list500.length;
     list500 = list500.filter((c) => !CM.isTokenStock(c, MK.isTokenStock));
@@ -138,7 +175,7 @@ async function main() {
     snap.parts.top = now;
     fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: big }));
     log("top (CoinMarketCap):", rows.length, "coins ·", rows.filter((r) => /^cmc-/.test(r.id)).length, "new to the app");
-  } else {
+  } else if (MARKET_SRC === "cmc") {
     all = snap.top;
     big = oldBig;
     log("top: CoinMarketCap no answer, kept the last lists");
@@ -170,7 +207,7 @@ async function main() {
     const c = Array.isArray(catsAll) && catsAll.find((x) => x && /^bstocks$/i.test(String(x.name || "").trim()));
     if (c) idmap.cat = { id: c.id };
     else log("bstocks: the category was not found this run", idmap.cat ? "— the last one is used" : "");
-    if (idmap.cat && idmap.cat.id) {
+    if (MARKET_SRC === "cmc" && idmap.cat && idmap.cat.id) {
       const cd = await cmcRaw(`/v1/cryptocurrency/category?id=${encodeURIComponent(idmap.cat.id)}&limit=1000&convert=USD`);
       stockList = cd && Array.isArray(cd.coins) ? cd.coins : [];
     }
@@ -180,7 +217,8 @@ async function main() {
   } catch (e) {
     log("stables:", e.message);
   }
-  if (stockList.length) {
+  if (MARKET_SRC === "cg") {
+  } else if (stockList.length) {
     const was = new Map((old.stocks || []).map((r) => [r.sym, r.id]));
     snap.stocks = stockList.map((c) => CM.cmcRow(c, was.get(String(c.symbol || "").toUpperCase()))).filter((r) => r.price > 0).sort((a2, b) => (b.mcap || 0) - (a2.mcap || 0)).slice(0, 300).map((r) => ({ id: r.id, cmc: r.cmc, slug: r.slug, sym: r.sym, name: r.name, img: r.img, price: r.price, ch24: sane(r.ch24, 60), ch7: sane(r.ch7, 85), ch30: sane(r.ch30, 300), mcap: r.mcap || null, vol: r.vol || null, spark: [] }));
     for (const r of snap.stocks) CM.sparkAdd(spark, r.cmc, r.price, nowMs);
@@ -368,7 +406,11 @@ async function main() {
       log("fx", Object.entries(fx).map(([c, x]) => c + " " + x.rate).join(", "));
     } else log("fx: no answer");
   }
-  if (Array.isArray(catsAll) && catsAll.length) {
+  if (cgRun && cgRun.sectors && cgRun.sectors.length) {
+    snap.sectors = cgRun.sectors;
+    snap.parts.sectors = now;
+    log("sectors (CoinGecko)", cgRun.sectors.length);
+  } else if (Array.isArray(catsAll) && catsAll.length) {
     const sec = catsAll.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change)).sort((a2, b) => b.market_cap - a2.market_cap).slice(0, 120).map((c) => ({ id: c.id, name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change).toFixed(2), syms: [] }));
     const named = sec.filter((x) => x.mcap >= 1e9), pick = [...[...named].sort((a2, b) => b.ch24 - a2.ch24).slice(0, 3), ...[...named].sort((a2, b) => a2.ch24 - b.ch24).slice(0, 3)];
     for (const x of new Set(pick)) {
@@ -414,7 +456,9 @@ async function main() {
   } catch (e) {
     log("cmc top 100:", e.message);
   }
-  try {
+  if (MARKET_SRC === "cg") {
+    if (!(cgRun && cgRun.global) && old.global) snap.global = old.global;
+  } else try {
     const gm = await cmc("/v1/global-metrics/quotes/latest");
     const tot = gm && gm.quote && gm.quote.USD && +gm.quote.USD.total_market_cap;
     if (gm && gm.btc_dominance > 0 && tot > 0) {

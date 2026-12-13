@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { pathToFileURL } from "node:url";
 const SNAP_FILES = ["market.json", "top500.json", "etf.json", "macro.json", "alt.json", "btcday.json", "rainbow.json", "tgsig.json", "tgpx.json"];
 const WORKER = process.env.SNAP_WORKER || "https://samsam-analysis.dr-samir-saad-1981.workers.dev";
 const AUD = "cute-portfolio-snap";
@@ -126,6 +127,25 @@ async function push(dir, { token, fetchFn = fetch, log = console.log, seen = nul
   }
   return all;
 }
+const SHADOW = { "cg-market.json": "shadow-cg-market.json", "cg-top1000.json": "shadow-cg-top1000.json", "cg-report.json": "shadow-cg-report.json" };
+async function pushShadow(dir, { token, fetchFn = fetch, log = console.log } = {}) {
+  let n = 0;
+  for (const [f, name] of Object.entries(SHADOW)) {
+    const p = path.join(dir, f);
+    if (!fs.existsSync(p)) {
+      log(`push ${name}: no file`);
+      continue;
+    }
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${name}`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: fs.readFileSync(p, "utf8"), signal: AbortSignal.timeout(15e3) });
+      log(`push ${name}: ${r.status}`);
+      if (r.ok) n++;
+    } catch (e) {
+      log(`push ${name}: ${String(e && e.message).slice(0, 80)}`);
+    }
+  }
+  return n;
+}
 async function alerts({ token, fetchFn = fetch, log = console.log } = {}) {
   try {
     const r = await fetchFn(`${WORKER}/alerts/run`, { method: "POST", headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(9e4) });
@@ -150,24 +170,29 @@ async function alerts({ token, fetchFn = fetch, log = console.log } = {}) {
     return "unknown";
   }
 }
-if (import.meta.url === "file://" + process.argv[1]) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, dir = "out", group = "m"] = process.argv.slice(2);
   try {
     const token = await oidc();
     if (mode === "alerts") process.exit(await alerts({ token }) === "no" ? 3 : 0);
+    if (mode === "push-shadow") {
+      await pushShadow(dir, { token });
+      process.exit(0);
+    }
     if (mode === "pull") {
       await (group === "p" ? pullP : pull)(dir, { token });
       process.exit(0);
     }
     if (mode === "push") process.exit(await (group === "p" ? pushP : push)(dir, { token, seen: process.env.SNAP_SEEN || null }) ? 0 : 1);
-    console.log("usage: snap-sync.mjs pull|push <dir> [m|p] · snap-sync.mjs alerts");
+    console.log("usage: snap-sync.mjs pull|push <dir> [m|p] · snap-sync.mjs push-shadow <dir> · snap-sync.mjs alerts");
     process.exit(2);
   } catch (e) {
     console.log(String(e && e.message).slice(0, 120));
-    process.exit(mode === "pull" ? 0 : mode === "alerts" ? 3 : 1);
+    process.exit(mode === "pull" || mode === "push-shadow" ? 0 : mode === "alerts" ? 3 : 1);
   }
 }
 export {
+  SHADOW,
   SNAP_FILES,
   WORKER,
   alerts,
@@ -176,5 +201,6 @@ export {
   pull,
   pullP,
   push,
-  pushP
+  pushP,
+  pushShadow
 };

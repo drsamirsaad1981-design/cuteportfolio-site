@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { toRanges, fromRanges, inRanges } from "./cg-tag.mjs";
 const DIR = path.resolve(process.argv[2] || "out", "p");
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const START = Date.parse("2026-10-15T00:00:00Z");
@@ -43,24 +44,34 @@ function toMap(file) {
   });
   return m;
 }
-function put(m, t, v, overwrite = true) {
-  if (!(v > 0) || !(t > 0)) return;
+function put(m, t, v, overwrite = true, cg = null, src = null) {
+  if (!(v > 0) || !(t > 0)) return false;
   const k = Math.floor(t / H) * H;
-  if (overwrite || !m.has(k)) m.set(k, v);
+  if (!(overwrite || !m.has(k))) return false;
+  m.set(k, v);
+  if (cg) {
+    if (src === "cg") cg.add(k);
+    else cg.delete(k);
+  }
+  return true;
 }
-function toFile(id, m, full) {
+function toFile(id, m, full, cg = new Set(), tagFrom = 0) {
   const keys = [...m.keys()].sort((a, b) => a - b);
   if (!keys.length) return null;
   const last = keys[keys.length - 1];
   const t0 = Math.max(keys[0], last - (KEEP_HOURS - 1) * H);
-  const p = [];
-  let prev = 0;
+  const p = [], cgHours = new Set();
+  let prev = 0, prevCg = false;
   for (let t = t0; t <= last; t += H) {
-    const v = m.get(t) || prev;
+    const own = m.get(t), v = own || prev, isCg = own ? cg.has(t) : prevCg;
     p.push(v > 0 ? +v.toPrecision(8) : 0);
-    if (v > 0) prev = v;
+    if (v > 0 && isCg) cgHours.add(t);
+    if (own > 0) {
+      prev = own;
+      prevCg = isCg;
+    }
   }
-  return { id, t0, step: H, p, full: !!full, updated: (new Date()).toISOString() };
+  return { id, t0, step: H, p, full: !!full, updated: (new Date()).toISOString(), tagFrom, cgh: toRanges(cgHours, H) };
 }
 async function get(url, tries = 4) {
   for (let i = 0; i < tries; i++) {
@@ -84,6 +95,12 @@ async function main() {
   const ids = coinIds();
   const files = new Map(ids.map((id) => [id, load(id)]));
   const maps = new Map(ids.map((id) => [id, toMap(files.get(id))]));
+  const cgs = new Map(ids.map((id) => [id, fromRanges(files.get(id) && files.get(id).cgh, H)]));
+  const hourNow = Math.floor(Date.now() / H) * H;
+  const tagFrom = new Map(ids.map((id) => {
+    const f = files.get(id);
+    return [id, f ? f.tagFrom != null ? +f.tagFrom : hourNow : 0];
+  }));
   const full = new Set(ids.filter((id) => files.get(id) && files.get(id).full));
   let unknown = [];
   try {
@@ -103,7 +120,7 @@ async function main() {
       }
       for (const r of [...j.top || [], ...j.stocks || []]) if (r && maps.has(r.id) && +r.cmc > 0) cmcId.set(r.id, +r.cmc);
       for (const r of [...j.top || [], ...j.stocks || []]) if (r && maps.has(r.id) && r.price > 0) {
-        put(maps.get(r.id), at, r.price, true);
+        put(maps.get(r.id), at, r.price, true, cgs.get(r.id), "cmc");
         fresh.add(r.id);
         cmcAt.set(r.id, [at, r.price]);
       }
@@ -130,7 +147,7 @@ async function main() {
           if (maps.has(id) && +c.id > 0) cmcId.set(id, +c.id);
           if (q && +q.price > 0 && maps.has(id) && !fresh.has(id)) {
             const t = Date.parse(q.last_updated) || Date.now();
-            put(maps.get(id), t, +q.price, true);
+            put(maps.get(id), t, +q.price, true, cgs.get(id), "cmc");
             fresh.add(id);
             cmcAt.set(id, [t, +q.price]);
           }
@@ -151,12 +168,12 @@ async function main() {
       continue;
     }
     for (const r of rows) {
-      const m = maps.get(r.id);
+      const m = maps.get(r.id), cg = cgs.get(r.id);
       if (!m) continue;
       const sp = r.sparkline_in_7d && r.sparkline_in_7d.price || [];
       const end = Date.parse(r.last_updated) || Date.now();
-      sp.forEach((v, j) => put(m, end - (sp.length - 1 - j) * H, v, false));
-      put(m, end, r.current_price, !fresh.has(r.id));
+      sp.forEach((v, j) => put(m, end - (sp.length - 1 - j) * H, v, false, cg, "cg"));
+      put(m, end, r.current_price, !fresh.has(r.id), cg, "cg");
     }
     log("markets:", rows.length, "coins");
   }
@@ -184,8 +201,8 @@ async function main() {
       const daily = await ask(`interval=daily&time_start=${new Date(START).toISOString()}&count=400`);
       const hourly = await ask(`interval=hourly&time_start=${new Date(Math.max(START, Date.now() - 29 * 864e5)).toISOString()}&count=800`);
       const val = (x) => x && x.quote && x.quote.USD && +x.quote.USD.price;
-      for (const x of daily || []) put(m, Date.parse(x.timestamp), val(x), false);
-      for (const x of hourly || []) put(m, Date.parse(x.timestamp), val(x), true);
+      for (const x of daily || []) put(m, Date.parse(x.timestamp), val(x), false, cgs.get(id), "cmc");
+      for (const x of hourly || []) put(m, Date.parse(x.timestamp), val(x), true, cgs.get(id), "cmc");
       if (daily || hourly) {
         log("history (CoinMarketCap)", id, (daily || []).length, "days +", (hourly || []).length, "hours");
         full.add(id);
@@ -199,7 +216,7 @@ async function main() {
     }
     if (j && Array.isArray(j.prices)) {
       const m = maps.get(id);
-      for (const [t, v] of j.prices) put(m, t, v, true);
+      for (const [t, v] of j.prices) put(m, t, v, true, cgs.get(id), "cg");
       log("history", id, j.prices.length);
     } else {
       log("unknown to CoinGecko:", id);
@@ -208,24 +225,25 @@ async function main() {
     full.add(id);
     await sleep(7e3);
   }
-  for (const [id, [t, v]] of cmcAt) put(maps.get(id), t, v, true);
+  for (const [id, [t, v]] of cmcAt) put(maps.get(id), t, v, true, cgs.get(id), "cmc");
   const index = { updated: (new Date()).toISOString(), step: H, coins: {}, unknown: unknown.filter((id) => ids.includes(id)) };
   for (const [id, m] of maps) {
-    const f = toFile(id, m, full.has(id));
+    const f = toFile(id, m, full.has(id), cgs.get(id), tagFrom.get(id));
     if (!f) continue;
     fs.writeFileSync(path.join(DIR, id + ".json"), JSON.stringify(f));
     index.coins[id] = [f.t0, f.t0 + (f.p.length - 1) * H];
   }
   fs.writeFileSync(path.join(DIR, "index.json"), JSON.stringify(index));
-  const day = Math.floor(Date.now() / 864e5) * 864e5, close = { day: new Date(day).toISOString().slice(0, 10), t: day, updated: index.updated, p: {} };
+  const day = Math.floor(Date.now() / 864e5) * 864e5, close = { day: new Date(day).toISOString().slice(0, 10), t: day, updated: index.updated, p: {}, cg: [] };
   for (const [id, m] of maps) {
-    const f = toFile(id, m, full.has(id));
+    const f = toFile(id, m, full.has(id), cgs.get(id), tagFrom.get(id));
     if (!f) continue;
     const i = Math.round((day - f.t0) / H);
     for (const k of [i, i - 1, i + 1]) {
       const v = f.p[k];
       if (v > 0 && k >= 0) {
         close.p[id] = +(+v).toPrecision(8);
+        if (inRanges(f.cgh, f.t0 + k * H)) close.cg.push(id);
         break;
       }
     }

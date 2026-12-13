@@ -1,0 +1,239 @@
+import fs from "node:fs";
+import path from "node:path";
+import * as C from "../samsam-core.js";
+import { ecbRates, xaDay, xaValues } from "./spot-sources.mjs";
+const DAY = 864e5, FAST = !!process.env.MACRO_FAST;
+const BV = process.env.BV_API || "https://bitview.space";
+const BV0 = Math.floor(Date.parse("2009-01-01T00:00:00Z") / 864e5);
+const BG = process.env.BG_API || "https://api.bitget.com/api/v2/mix/market";
+const GT = process.env.GATE_API || "https://api.gateio.ws/api/v4/futures/usdt";
+const HL = process.env.HL_INFO || "https://api.hyperliquid.xyz/info";
+const RELAY = process.env.BN_RELAY || "https://me-central1-samsam-portfolio.cloudfunctions.net/binanceRelay";
+const log = (...a) => console.log("[macro]", ...a);
+const sleep = (ms) => new Promise((z) => setTimeout(z, FAST ? 5 : ms));
+const dn = (iso2) => Math.floor(Date.parse(String(iso2).slice(0, 10) + "T00:00:00Z") / DAY), iso = (d) => new Date(d * DAY).toISOString().slice(0, 10);
+const r4 = (v) => +(+v).toFixed(4), r6 = (v) => +(+v).toPrecision(6);
+const readJson = (f) => {
+  try {
+    return JSON.parse(fs.readFileSync(f, "utf8"));
+  } catch (_) {
+    return null;
+  }
+};
+async function get(url, { post = null, tries = 2 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url, { method: post ? "POST" : "GET", body: post ? JSON.stringify(post) : void 0, headers: { "user-agent": "Mozilla/5.0 (cute-portfolio macro)", accept: "application/json", ...post ? { "content-type": "application/json" } : {} }, signal: AbortSignal.timeout(3e4) });
+      if (r.ok) return await r.json();
+      if (r.status !== 429 && r.status < 500) return null;
+    } catch (_) {
+    }
+    if (i + 1 < tries) await sleep(2e3 * (i + 1));
+  }
+  return null;
+}
+const MVRV_FROM = "2011-01-01";
+const HALVINGS = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20"].map(dn);
+const HIST_FROM = "2012-01-01";
+function mvrvSummary(days, { price = null, via = null, nowMs = Date.now() } = {}) {
+  const ds = [...days.keys()].filter((d) => d >= dn(MVRV_FROM) && days.get(d) > 0).sort((a, b) => a - b);
+  if (ds.length < 30) return null;
+  const last = ds[ds.length - 1], now = days.get(last), back = (n) => {
+    for (let d = last - n; d > last - n - 4; d--) if (days.get(d) > 0) return r4(days.get(d));
+    return null;
+  };
+  const peaks = [], lows = [];
+  for (let c = 0; c <= HALVINGS.length; c++) {
+    const a = c ? HALVINGS[c - 1] : -Infinity, b = c < HALVINGS.length ? HALVINGS[c] : Infinity, in_ = ds.filter((d) => d >= a && d < b);
+    if (!in_.length) continue;
+    const hi = in_.reduce((x, y) => days.get(y) > days.get(x) ? y : x), lo = in_.reduce((x, y) => days.get(y) < days.get(x) ? y : x);
+    peaks.push([+iso(hi).slice(0, 4), r4(days.get(hi)), iso(hi)]);
+    lows.push([+iso(lo).slice(0, 4), r4(days.get(lo)), iso(lo)]);
+  }
+  const lastAt = (f) => {
+    for (let i = ds.length - 1; i >= 0; i--) if (f(days.get(ds[i]))) return iso(ds[i]);
+    return null;
+  };
+  const hs = ds.filter((d) => d >= dn(HIST_FROM)), hlo = hs.length ? hs.reduce((x, y) => days.get(y) < days.get(x) ? y : x) : null, hhi = hs.length ? hs.reduce((x, y) => days.get(y) > days.get(x) ? y : x) : null;
+  const hist = hs.length > 365 ? { from: HIST_FROM, days: hs.length, under: +(hs.filter((d) => days.get(d) < now).length / hs.length * 100).toFixed(1), lo: [r4(days.get(hlo)), iso(hlo)], hi: [r4(days.get(hhi)), iso(hhi)] } : null;
+  return { v: 1, ...hist ? { hist } : {}, day: iso(last), now: r4(now), price: price > 0 ? Math.round(price) : null, realized: price > 0 ? Math.round(price / now) : null, wk: back(7), mo: back(30), peaks, lows, over35: lastAt((v) => v >= 3.5), over3: lastAt((v) => v >= 3), under1: lastAt((v) => v < 1), src: "Bitview", ...via ? { via } : {}, at: new Date(nowMs).toISOString() };
+}
+async function bitview(fromDay) {
+  const st = Math.max(0, fromDay - BV0), m = await get(`${BV}/api/series/mvrv/day1?start=${st}`);
+  if (!m || !Array.isArray(m.data)) return null;
+  const days = new Map(), px = new Map(), m0 = BV0 + (+m.start || 0);
+  m.data.forEach((v, i) => {
+    if (+v > 0 && +v < 1e3) days.set(m0 + i, +v);
+  });
+  const p = await get(`${BV}/api/series/price/day1?start=${st}`);
+  if (p && Array.isArray(p.data)) {
+    const p0 = BV0 + (+p.start || 0);
+    p.data.forEach((v, i) => {
+      const c = typeof v === "number" ? v : Array.isArray(v) ? v[3] : v && (v.close ?? v.c);
+      if (+c > 0) px.set(p0 + i, +c);
+    });
+  }
+  return { days, px };
+}
+async function mvrvPart(OUT, old, nowMs) {
+  const F = path.join(OUT, "mvrv.json"), kept = readJson(F), from = dn(MVRV_FROM), want = Math.floor(nowMs / DAY) - 1, days = new Map();
+  if (kept && kept.v === 1 && kept.start === MVRV_FROM && Array.isArray(kept.p) && /^Bitview/.test(kept.src || "")) kept.p.forEach((v, i) => {
+    if (v > 0) days.set(from + i, +v);
+  });
+  let cm = days.size ? Math.max(...days.keys()) : null, px = kept && kept.px > 0 ? +kept.px : null, changed = false;
+  if (cm == null || cm < want) {
+    const a = await bitview(cm == null ? from : cm + 1);
+    if (a) {
+      let n = 0;
+      for (const [d, v] of a.days) if (d >= from && d <= want) {
+        days.set(d, v);
+        n++;
+      }
+      if (n) {
+        cm = Math.max(...days.keys());
+        px = a.px.get(cm) || null;
+        changed = true;
+        log("mvrv: Bitview", n, "day(s) → to", iso(cm));
+      } else log("mvrv: Bitview has no new day yet (last", cm == null ? "—" : iso(cm), ")");
+    } else log("mvrv: Bitview did not answer");
+  }
+  if (cm == null) return old || null;
+  if (changed) {
+    const p = [];
+    for (let d = from; d <= cm; d++) p.push(days.has(d) ? r4(days.get(d)) : null);
+    fs.writeFileSync(F, JSON.stringify({ v: 1, start: MVRV_FROM, src: "Bitview (Bitcoin Research Kit) · series mvrv/day1", cm: iso(cm), px, p }));
+  }
+  if (!changed && old && old.day >= iso(cm) && old.hist && old.src === "Bitview" && !old.via) return old;
+  return mvrvSummary(days, { price: px, nowMs }) || old || null;
+}
+const DXY_W = Object.freeze({ EUR: 0.576, JPY: 0.136, GBP: 0.119, CAD: 0.091, SEK: 0.042, CHF: 0.036 });
+const dxyFormula = (r) => r && Object.keys(DXY_W).every((k) => r[k] > 0) ? 50.14348112 * Object.entries(DXY_W).reduce((a, [k, w]) => a * Math.pow(r[k], w), 1) : null;
+function dxyFrom(rows, price, t, src) {
+  if (!rows || rows.length < 6 || !(price > 0)) return null;
+  const day = Math.floor(t / DAY), done = rows.filter((x) => x[0] < day), prev = done.length ? done[done.length - 1][1] : null, wk = done.length >= 5 ? done[done.length - 5][1] : null;
+  const yr = rows.filter((x) => x[0] > day - 366).map((x) => x[1]).concat(price);
+  return { v: 1, price: r6(price), prev: prev ? r6(prev) : null, ch24: prev ? +((price / prev - 1) * 100).toFixed(3) : null, ch7: wk ? +((price / wk - 1) * 100).toFixed(3) : null, lo52: rows.length > 200 ? r6(Math.min(...yr)) : null, hi52: rows.length > 200 ? r6(Math.max(...yr)) : null, spark: rows.slice(-22).map((x) => r6(x[1])), at: new Date(t).toISOString(), src };
+}
+const DXY_ECB = "ICE's formula over the ECB's reference rates";
+async function dxyPart(old, nowMs = Date.now()) {
+  if (old && old.asked && nowMs - Date.parse(old.asked) < 3 * 36e5) return old;
+  const rates = await ecbRates(iso(Math.floor(nowMs / DAY) - 380));
+  if (rates) {
+    const rows2 = [...rates].map(([d3, r]) => [d3, dxyFormula(r)]).filter((x) => x[1] > 0), last2 = rows2[rows2.length - 1];
+    const d2 = last2 && dxyFrom(rows2, last2[1], last2[0] * DAY + 15 * 36e5, DXY_ECB);
+    if (d2) {
+      d2.asked = new Date(nowMs).toISOString();
+      log("dxy (ECB, " + iso(last2[0]) + ")", d2.price, "day", d2.ch24, "week", d2.ch7);
+      return d2;
+    }
+  }
+  log("dxy: the ECB did not answer");
+  if (old && old.src === DXY_ECB && nowMs - Date.parse(old.asked || old.at) < 2 * DAY) return old;
+  const rows = [];
+  for (let i = 9; i >= 0; i--) {
+    const v = xaValues(await xaDay(iso(Math.floor(nowMs / DAY) - i)));
+    const p = v && dxyFormula(v);
+    if (p) rows.push([dn(v.day), p]);
+  }
+  const u = [...new Map(rows).entries()].sort((a, b) => a[0] - b[0]), last = u[u.length - 1];
+  const d = last && dxyFrom(u, last[1], last[0] * DAY + 12 * 36e5, "ICE's formula over exchange-api's daily rates");
+  if (!d) return old || null;
+  if (old) {
+    d.lo52 = old.lo52 != null ? Math.min(old.lo52, d.price) : null;
+    d.hi52 = old.hi52 != null ? Math.max(old.hi52, d.price) : null;
+  }
+  d.asked = new Date(nowMs).toISOString();
+  log("dxy (exchange-api)", d.price);
+  return d;
+}
+const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const num = (v) => v !== "" && v != null && isFinite(+v) ? +v : NaN;
+const m7of = (hist, nowMs) => mean(hist.filter((p) => p[0] > nowMs - 7 * DAY && isFinite(p[1])).map((p) => p[1]));
+const VENUES = { Bitget: async (now) => {
+  const a = await get(`${BG}/current-fund-rate?symbol=BTCUSDT&productType=usdt-futures`), f = a && a.data && a.data[0];
+  if (!f) return null;
+  const h = await get(`${BG}/history-fund-rate?symbol=BTCUSDT&productType=usdt-futures&pageSize=100`), o = await get(`${BG}/open-interest?symbol=BTCUSDT&productType=usdt-futures`), tk = await get(`${BG}/ticker?symbol=BTCUSDT&productType=usdt-futures`);
+  const px = tk && tk.data && tk.data[0] ? +tk.data[0].lastPr : null, sz = o && o.data && o.data.openInterestList && o.data.openInterestList[0] ? +o.data.openInterestList[0].size : null;
+  return { rate: num(f.fundingRate) * 100, oi: px && sz ? px * sz : null, m7: m7of((h && Array.isArray(h.data) ? h.data : []).map((x) => [+x.fundingTime, num(x.fundingRate) * 100]), now) };
+}, Gate: async (now) => {
+  const a = await get(`${GT}/contracts/BTC_USDT`);
+  if (!a || a.funding_rate == null) return null;
+  const h = await get(`${GT}/funding_rate?contract=BTC_USDT&limit=100`), k = +a.funding_interval > 0 ? 28800 / +a.funding_interval : 1;
+  return { rate: num(a.funding_rate) * 100 * k, oi: +a.position_size * +a.quanto_multiplier * +a.mark_price || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.t * 1e3, num(x.r) * 100 * k]), now) };
+}, Hyperliquid: async (now) => {
+  const a = await get(HL, { post: { type: "metaAndAssetCtxs" } }), i = Array.isArray(a) && a[0] && Array.isArray(a[0].universe) ? a[0].universe.findIndex((u) => u.name === "BTC") : -1, c = i >= 0 && a[1] ? a[1][i] : null;
+  if (!c) return null;
+  const h = await get(HL, { post: { type: "fundingHistory", coin: "BTC", startTime: now - 7 * DAY } });
+  return { rate: num(c.funding) * 800, oi: +c.openInterest * +c.markPx || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.time, num(x.fundingRate) * 800]), now) };
+} };
+const FAR_VENUES = Object.freeze(["Binance", "Bybit"]);
+async function viaRelay() {
+  const j = await get(`${RELAY}?pub=btcFunding`, { tries: 1 });
+  return j && Array.isArray(j.venues) ? j.venues.filter((x) => x && FAR_VENUES.includes(x.k)) : [];
+}
+const sane = (x) => x && typeof x.rate === "number" && Number.isFinite(x.rate) && Math.abs(x.rate) <= 2;
+function fundingMix(rows, nowMs = Date.now()) {
+  const v = rows.filter(sane).map((x) => ({ k: x.k, rate: r4(x.rate), oi: x.oi > 1e6 && x.oi < 1e12 ? Math.round(x.oi) : null, m7: x.m7 != null && isFinite(x.m7) && Math.abs(x.m7) <= 2 ? r4(x.m7) : null }));
+  const w = v.filter((x) => x.oi);
+  if (v.length < 3 || w.length < 3) return null;
+  const tot = w.reduce((a, x) => a + x.oi, 0), w7 = w.filter((x) => x.m7 != null), tot7 = w7.reduce((a, x) => a + x.oi, 0);
+  return { v: 1, rate: r4(w.reduce((a, x) => a + x.rate * x.oi, 0) / tot), m7: w7.length >= 3 ? r4(w7.reduce((a, x) => a + x.m7 * x.oi, 0) / tot7) : null, oi: tot, n: w.length, venues: v.sort((a, b) => (b.oi || 0) - (a.oi || 0)), missing: FAR_VENUES.filter((k) => !w.some((x) => x.k === k)), at: new Date(nowMs).toISOString() };
+}
+async function fundingPart(old, nowMs) {
+  const rows = [];
+  for (const [k, fn] of Object.entries(VENUES)) {
+    let x = null;
+    try {
+      x = await fn(nowMs);
+    } catch (_) {
+    }
+    if (sane(x)) rows.push({ k, ...x });
+    else log("funding:", k, "did not answer");
+  }
+  for (const x of await viaRelay().catch(() => [])) if (sane(x)) rows.push(x);
+  const f = fundingMix(rows, nowMs);
+  if (!f) {
+    log("funding: only", rows.length, "venue(s) — kept the last one");
+    return old || null;
+  }
+  log("funding", f.rate, "%/8h ·", f.venues.map((x) => x.k + " " + x.rate).join(", "), "· without", f.missing.join(", ") || "—");
+  return f;
+}
+async function main(dir, nowMs = Date.now()) {
+  const OUT = path.resolve(dir, "m"), F = path.join(OUT, "macro.json");
+  fs.mkdirSync(OUT, { recursive: true });
+  const old = readJson(F) || {}, out = { v: 1, updated: new Date(nowMs).toISOString() };
+  for (const [k, fn] of [["mvrv", () => mvrvPart(OUT, old.mvrv, nowMs)], ["dxy", () => dxyPart(old.dxy, nowMs)], ["funding", () => fundingPart(old.funding, nowMs)]]) {
+    try {
+      const v = await fn();
+      if (v) out[k] = v;
+    } catch (e) {
+      log(k + ":", e && e.message);
+      if (old[k]) out[k] = old[k];
+    }
+  }
+  fs.writeFileSync(F, JSON.stringify(out));
+  const m = C.mvrvRead(out.mvrv, nowMs);
+  log("written ·", m ? `MVRV ${m.v} (${m.day}${m.via ? ", via " + m.via : ""})` : "no MVRV", "·", out.dxy ? "DXY " + out.dxy.price : "no DXY", "·", out.funding ? "funding " + out.funding.rate : "no funding");
+  return out;
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+  main(process.argv[2] || "out").catch((e) => {
+    log("FAILED:", e.message);
+    process.exit(1);
+  });
+}
+export {
+  DXY_W,
+  FAR_VENUES,
+  HIST_FROM,
+  MVRV_FROM,
+  dxyFormula,
+  dxyFrom,
+  dxyPart,
+  fundingMix,
+  fundingPart,
+  main,
+  mvrvPart,
+  mvrvSummary
+};

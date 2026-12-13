@@ -482,6 +482,8 @@ async function main() {
       const U = gm.quote.USD, cgG = snap.global.src === "cmc" ? snap.global.cg || {} : { mcap: snap.global.mcap, vol: snap.global.vol, ch: snap.global.mcapCh24 };
       if (+U.total_volume_24h > 0) snap.global.vol = +U.total_volume_24h;
       if (U.total_market_cap_yesterday_percentage_change != null) snap.global.mcapCh24 = +U.total_market_cap_yesterday_percentage_change;
+      if (+U.total_market_cap_yesterday > 0) snap.global.mcapYday = +U.total_market_cap_yesterday;
+      else delete snap.global.mcapYday;
       snap.global.mcap = tot;
       snap.global.cg = cgG;
       snap.global.src = "cmc";

@@ -5,7 +5,12 @@ import { STOCK_NAME, edge } from "./cmc-market.mjs";
 const CG_BASE = process.env.CG_PRO || "https://pro-api.coingecko.com/api/v3";
 const TOKEN_STOCK_CATS = ["tokenized-stock", "xstocks-ecosystem", "bstocks-ecosystem", "robinhood-chain-stocks-ecosystem", "tokenized-pre-ipo-stocks"];
 const BSTOCKS_CAT = "bstocks-ecosystem";
-const PAGES = 4, PER = 250, BUDGET = 16, CAT_PAGES = 3;
+const PEG_CATS = ["stablecoins"];
+const FUND_CATS = ["tokenized-treasury", "tokenized-treasury-bills", "tokenized-private-credit"];
+const FUND_ALWAYS = /^(FIGR_HELOC)$/;
+const FUND_SYM = /^(BUIDL|USYC|USTB|USTBL|OUSG|JTRSY|JAAA|EUTBL|BENJI|FOBXX|TBILL|STBT|WTGXX|VBILL|ACRED|XEVT|FIGR_HELOC)$/;
+const FUND_NAME = /treasur(y|ies)|\bt-?bills?\b|money market|government securities|liquidity fund|\bclo\b|private credit|home equity|\bheloc\b|institutional digital/i;
+const PAGES = 4, PER = 250, BUDGET = 24, CAT_PAGES = 3, MAX_PAGES = 5, MIN_VISIBLE = 500, TOP_N = 150, TOP_VISIBLE = 100;
 const H = 36e5;
 const DAY = 864e5;
 const p6 = (v) => +(+v).toPrecision(6);
@@ -48,7 +53,7 @@ function client({ key = "", base = CG_BASE, fetchFn = fetch, sleep = (ms) => new
         return null;
       }
       const ra = r && r.headers && typeof r.headers.get === "function" ? +r.headers.get("retry-after") : 0;
-      const wait = Math.min(ra > 0 ? ra * 1e3 : [2e3, 8e3, 2e4, 2e4][i], maxWait - c.waited);
+      const wait = Math.min(ra > 0 ? ra * 1e3 : [2e3, 8e3, 2e4, 2e4][i], maxWait - c.waited, deadline - (now() - t0));
       if (r) log("cg: retry", r.status, p.split("?")[0]);
       if (i === tries - 1 || wait <= 0) {
         if (wait <= 0) log("cg: no waiting left this run —", p.split("?")[0]);
@@ -82,6 +87,44 @@ function isTokenStockCg(c, ids, byName) {
   const nm = c && c.name || "";
   return !!(c && ids && ids.has(String(c.id))) || STOCK_NAME.test(nm) || !!(byName && byName({ sym: c && c.symbol, name: nm }));
 }
+function flatCg(c, band) {
+  const sp = (c && c.sparkline_in_7d && c.sparkline_in_7d.price || []).filter((v) => v > 0);
+  if (sp.length < 20) return false;
+  let lo = Infinity, hi = 0;
+  for (const v of sp) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return hi / lo - 1 < band;
+}
+function isFundCg(c, ids) {
+  if (!c) return "";
+  if (ids && ids.has(String(c.id))) return "category";
+  const sym = String(c.symbol || "").toUpperCase(), nm = String(c.name || "");
+  const line = (c.sparkline_in_7d && c.sparkline_in_7d.price || []).filter((v) => v > 0);
+  if (FUND_SYM.test(sym)) {
+    if (FUND_ALWAYS.test(sym) || flatCg(c, 0.03)) return "ticker";
+    if (line.length < 20) {
+      const ch24 = num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h), ch7 = num(c.price_change_percentage_7d_in_currency);
+      if (ch24 != null && Math.abs(ch24) < 1 && (ch7 == null || Math.abs(ch7) < 2)) return "ticker";
+    }
+  }
+  if (FUND_NAME.test(nm) && flatCg(c, 0.03)) return "name";
+  return "";
+}
+function pegNear(c, eur) {
+  const p = num(c && c.current_price), ch24 = num(c && (c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h)), ch7 = num(c && c.price_change_percentage_7d_in_currency);
+  if (!(p > 0)) return false;
+  const near = Math.abs(p - 1) <= 0.02 || eur > 0 && Math.abs(p / eur - 1) <= 0.02;
+  return near && (ch24 == null || Math.abs(ch24) < 1) && (ch7 == null || Math.abs(ch7) < 2) && flatCg(c, 0.015);
+}
+function eurRate(raw, pegIds) {
+  const a = (raw || []).filter((c) => c && pegIds && pegIds.has(String(c.id)) && /^EUR/i.test(String(c.symbol || "")) && c.current_price >= 1 && c.current_price <= 1.4).map((c) => +c.current_price).sort((x, y) => x - y);
+  return a.length ? a[Math.floor(a.length / 2)] : null;
+}
+function visibleRow(r, M) {
+  return !!r && !r.peg && !(M && M.isStable && M.isStable(r)) && !(M && M.isTokenStock && M.isTokenStock(r));
+}
 const sane = (v, max) => v != null && Math.abs(v) <= max ? v : null;
 function cgStock(c, oldId) {
   const r = cgRow(c);
@@ -105,30 +148,15 @@ function cgSectors(cats, rows) {
   const sym = new Map((rows || []).map((r) => [r.id, r.sym]));
   return cats.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change_24h)).sort((a, b) => b.market_cap - a.market_cap).slice(0, 120).map((c) => ({ id: String(c.id), name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change_24h).toFixed(2), syms: (c.top_3_coins_id || []).map((i) => sym.get(i)).filter(Boolean).slice(0, 3) }));
 }
-async function marketStep({ api, M = null, state = {}, known = new Map(), oldStocks = [], nowMs = Date.now(), log = () => {
-} }) {
-  state = { ...state || {} };
-  const out = { rows: [], top: [], big: [], stocks: [], global: null, sectors: null, state, n: {} };
-  const raw = [];
-  for (let p = 1; p <= PAGES; p++) {
-    const a = await api.get(MARKETS(`&page=${p}`));
-    if (!Array.isArray(a)) {
-      log("cg: page", p, "no answer");
-      break;
-    }
-    raw.push(...a);
-    if (a.length < PER) break;
-  }
-  const g = await api.get("/global");
-  const cats = await api.get("/coins/categories?order=market_cap_desc");
-  const bs = await api.get(MARKETS(`&category=${BSTOCKS_CAT}&page=1`));
-  const st = state.stocks && Array.isArray(state.stocks.ids) ? state.stocks : { at: 0, tried: 0, ids: [] };
-  let ids = new Set(st.ids), fresh = null, okN = 0, asked = 0;
+async function daySet(api, st0, cats0, nowMs, extra, known, log = () => {
+}) {
+  const cats = known ? cats0.filter((c) => known.has(c)) : cats0, skipped = known ? cats0.filter((c) => !known.has(c)) : [];
+  const st = st0 && Array.isArray(st0.ids) ? st0 : { at: 0, tried: 0, ids: [] };
+  let ids = new Set(st.ids), out, okN = 0;
   if (!(nowMs - (st.at || 0) < DAY) && !(nowMs - (st.tried || 0) < H)) {
-    fresh = new Set();
+    const fresh = new Set();
     let all = true;
-    for (const cat of TOKEN_STOCK_CATS.filter((c) => c !== BSTOCKS_CAT)) {
-      asked++;
+    for (const cat of cats) {
       let ok = true;
       for (let pg = 1; pg <= CAT_PAGES; pg++) {
         const a = await api.get(`/coins/markets?vs_currency=usd&category=${encodeURIComponent(cat)}&per_page=${PER}&page=${pg}`);
@@ -142,45 +170,123 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
       if (ok) okN++;
       else all = false;
     }
-    if (Array.isArray(bs)) {
-      for (const c of bs) if (c && c.id) fresh.add(String(c.id));
-    } else all = false;
+    if (extra) {
+      if (Array.isArray(extra)) {
+        for (const c of extra) if (c && c.id) fresh.add(String(c.id));
+      } else all = false;
+    }
     if (all) {
       ids = fresh;
-      state.stocks = { at: nowMs, tried: nowMs, ids: [] };
+      out = { at: nowMs, tried: nowMs, ids: [] };
     } else {
       for (const x of fresh) ids.add(x);
-      state.stocks = { at: st.at || 0, tried: nowMs, ids: [] };
+      out = { at: st.at || 0, tried: nowMs, ids: [] };
     }
-    log("cg: token-stock categories", okN, "of", asked, "answered");
-  } else state.stocks = { at: st.at || 0, tried: st.tried || 0, ids: [] };
-  if (Array.isArray(bs)) {
-    for (const c of bs) if (c && c.id) ids.add(String(c.id));
+    out.asked = cats.length;
+    out.ok = okN;
+    if (skipped.length) log("cg: category ids not in CoinGecko's list — skipped:", skipped.join(", "));
+  } else out = { at: st.at || 0, tried: st.tried || 0, ids: [] };
+  if (Array.isArray(extra)) {
+    for (const c of extra) if (c && c.id) ids.add(String(c.id));
   }
-  state.stocks.ids = [...ids].sort();
-  const seen = new Set(), byName = M && M.isTokenStock ? M.isTokenStock : null;
-  let stocksOut = 0;
-  for (const c of raw) {
-    if (!c || !c.id || seen.has(c.id)) continue;
-    seen.add(c.id);
-    if (isTokenStockCg(c, ids, byName)) {
-      stocksOut++;
-      continue;
+  return { st: out, ids };
+}
+async function marketStep({ api, M = null, state = {}, known = new Map(), oldStocks = [], nowMs = Date.now(), log = () => {
+} }) {
+  state = { ...state || {} };
+  const out = { rows: [], top: [], big: [], stocks: [], funds: [], global: null, sectors: null, state, n: {} };
+  const raw = [];
+  let pages = 0, full = true;
+  for (let p = 1; p <= PAGES; p++) {
+    const a = await api.get(MARKETS(`&page=${p}`));
+    if (!Array.isArray(a)) {
+      log("cg: page", p, "no answer");
+      full = false;
+      break;
     }
-    out.rows.push(cgRow(c, known.get(String(c.id))));
+    raw.push(...a);
+    pages = p;
+    if (a.length < PER) {
+      full = false;
+      break;
+    }
   }
-  out.top = out.rows.slice(0, 150);
+  const g = await api.get("/global");
+  const cats = await api.get("/coins/categories?order=market_cap_desc");
+  const bs = await api.get(MARKETS(`&category=${BSTOCKS_CAT}&page=1`));
+  const knownCats = Array.isArray(cats) && cats.length ? new Set(cats.map((c) => c && String(c.id)).filter(Boolean)) : null;
+  const S = await daySet(api, state.stocks, TOKEN_STOCK_CATS.filter((c) => c !== BSTOCKS_CAT), nowMs, bs, knownCats, log);
+  const P = await daySet(api, state.pegs, PEG_CATS, nowMs, null, knownCats, log);
+  const F = await daySet(api, state.funds, FUND_CATS, nowMs, null, knownCats, log);
+  for (const [k, x] of [["stocks", S], ["pegs", P], ["funds", F]]) {
+    if (x.st.asked != null) log("cg:", k, "categories", x.st.ok, "of", x.st.asked, "answered");
+    delete x.st.asked;
+    delete x.st.ok;
+    x.st.ids = [...x.ids].sort();
+    state[k] = x.st;
+  }
+  const byName = M && M.isTokenStock ? M.isTokenStock : null;
+  const build = () => {
+    const seen = new Set(), eur = eurRate(raw, P.ids), rows = [], funds = [];
+    let stocksOut = 0, fundsOut = 0, pegs = 0;
+    for (const c of raw) {
+      if (!c || !c.id || seen.has(c.id)) continue;
+      seen.add(c.id);
+      if (isTokenStockCg(c, S.ids, byName)) {
+        stocksOut++;
+        continue;
+      }
+      const why = isFundCg(c, F.ids);
+      if (why) {
+        fundsOut++;
+        if (funds.length < 100) funds.push({ id: String(c.id), sym: String(c.symbol || "").toUpperCase(), name: String(c.name || "").slice(0, 80), rank: num(c.market_cap_rank), why });
+        continue;
+      }
+      const r = cgRow(c, known.get(String(c.id)));
+      if (P.ids.has(String(c.id)) || M && M.isStable && M.isStable(r) || pegNear(c, eur)) {
+        r.peg = true;
+        pegs++;
+      }
+      rows.push(r);
+    }
+    return { rows, funds, stocksOut, fundsOut, pegs, visible: rows.filter((r) => visibleRow(r, M)).length };
+  };
+  let b = build();
+  if (b.visible < MIN_VISIBLE && full && pages === PAGES) {
+    for (let p = PAGES + 1; p <= MAX_PAGES; p++) {
+      const a = await api.get(MARKETS(`&page=${p}`));
+      if (!Array.isArray(a)) {
+        log("cg: page", p, "no answer");
+        break;
+      }
+      raw.push(...a);
+      pages = p;
+      if (a.length < PER) break;
+    }
+    b = build();
+  }
+  out.rows = b.rows;
+  out.funds = b.funds;
+  let cut = Math.min(TOP_N, out.rows.length), seenV = 0;
+  for (let i = 0; i < out.rows.length; i++) {
+    if (visibleRow(out.rows[i], M)) seenV++;
+    if (seenV >= TOP_VISIBLE) {
+      cut = Math.max(cut, i + 1);
+      break;
+    }
+  }
+  out.top = out.rows.slice(0, cut);
   out.big = out.rows.slice(100);
   if (Array.isArray(bs)) {
     const was = new Map((oldStocks || []).map((r) => [r.sym, r.id]));
-    out.stocks = bs.filter((c) => c && num(c.current_price) > 0).map((c) => cgStock(c, was.get(String(c.symbol || "").toUpperCase()))).sort((a, b) => (b.mcap || 0) - (a.mcap || 0)).slice(0, 300);
+    out.stocks = bs.filter((c) => c && num(c.current_price) > 0).map((c) => cgStock(c, was.get(String(c.symbol || "").toUpperCase()))).sort((a, b2) => (b2.mcap || 0) - (a.mcap || 0)).slice(0, 300);
   }
-  out.global = g ? cgGlobal(g, out.rows, M && M.isExcluded ? M.isExcluded : null) : null;
+  out.global = g ? cgGlobal(g, out.rows, M && M.isExcluded ? (r) => r.peg || M.isExcluded(r) : (r) => r.peg) : null;
   out.sectors = cgSectors(cats, out.rows);
-  const ages = raw.slice(0, 100).map((c) => nowMs - Date.parse(c && c.last_updated)).filter((v) => v >= 0).sort((a, b) => a - b);
+  const ages = raw.slice(0, 100).map((c) => nowMs - Date.parse(c && c.last_updated)).filter((v) => v >= 0).sort((a, b2) => a - b2);
   const ageMin = ages.length ? Math.round(ages[Math.floor(ages.length / 2)] / 6e4) : null;
-  out.n = { raw: raw.length, rows: out.rows.length, stocksOut, stocks: out.stocks.length, sectors: out.sectors ? out.sectors.length : 0, global: !!out.global, stockIds: ids.size, ageMin };
-  log("cg: rows", out.rows.length, "· tokenized stocks left out", stocksOut, "· bStocks", out.stocks.length, "· sectors", out.n.sectors, "· totals", out.global ? "yes" : "no", "· last update of the top 100, median", ageMin, "min ago");
+  out.n = { raw: raw.length, pages, rows: out.rows.length, visible: b.visible, top: out.top.length, stocksOut: b.stocksOut, fundsOut: b.fundsOut, pegs: b.pegs, stocks: out.stocks.length, sectors: out.sectors ? out.sectors.length : 0, global: !!out.global, stockIds: S.ids.size, pegIds: P.ids.size, fundIds: F.ids.size, ageMin };
+  log("cg: rows", out.rows.length, "· shown by the app", b.visible, "· tokenized stocks left out", b.stocksOut, "· fund shares left out", b.fundsOut, "· pegs tagged", b.pegs, "· pages", pages, "· bStocks", out.stocks.length, "· sectors", out.n.sectors, "· totals", out.global ? "yes" : "no", "· last update of the top 100, median", ageMin, "min ago");
   return out;
 }
 function appMarket(root) {
@@ -229,7 +335,7 @@ async function shadow({ liveDir, shadowDir, key = process.env.CG_API_KEY || "", 
     return { ok: false, calls: api.calls, n: r.n };
   }
   fs.writeFileSync(path.join(out, "cg-state.json"), JSON.stringify(r.state));
-  const snap = { updated: now, src: "cg", global: r.global, top: r.top, stocks: r.stocks, sectors: r.sectors, parts: { top: now, ...r.stocks.length ? { stocks: now } : {}, ...r.global ? { dom: now } : {}, ...r.sectors ? { sectors: now } : {} }, calls: api.calls, n: r.n };
+  const snap = { updated: now, src: "cg", global: r.global, top: r.top, stocks: r.stocks, sectors: r.sectors, funds: r.funds, parts: { top: now, ...r.stocks.length ? { stocks: now } : {}, ...r.global ? { dom: now } : {}, ...r.sectors ? { sectors: now } : {} }, calls: api.calls, n: r.n };
   fs.writeFileSync(path.join(out, "cg-market.json"), JSON.stringify(snap));
   fs.writeFileSync(path.join(out, "cg-top1000.json"), JSON.stringify({ updated: now, from: 101, src: "cg", top: r.big }));
   log("cg: calls this run", api.calls, "· refused", api.refused);
@@ -254,11 +360,20 @@ export {
   CAT_PAGES,
   CG_BASE,
   DEADLINE,
+  FUND_ALWAYS,
+  FUND_CATS,
+  FUND_NAME,
+  FUND_SYM,
+  MAX_PAGES,
   MAX_WAIT,
+  MIN_VISIBLE,
   PAGES,
+  PEG_CATS,
   PER,
   REQ_TIMEOUT,
   TOKEN_STOCK_CATS,
+  TOP_N,
+  TOP_VISIBLE,
   appMarket,
   cgGlobal,
   cgRow,
@@ -266,8 +381,13 @@ export {
   cgSpark,
   cgStock,
   client,
+  eurRate,
+  flatCg,
+  isFundCg,
   isTokenStockCg,
   knownFrom,
   marketStep,
-  shadow
+  pegNear,
+  shadow,
+  visibleRow
 };

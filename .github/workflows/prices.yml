@@ -35,8 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
       - name: Open the prices branch
@@ -49,7 +49,7 @@ jobs:
             cd out && git checkout -q --orphan prices && git rm -rfq . && git clean -fdq
           fi
       - name: Restore the job's private state (encrypted)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: state.enc
           key: state-${{ github.run_id }}
@@ -110,7 +110,7 @@ jobs:
           tar -cz --ignore-failed-read $STATE 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out state.enc
       - name: …in the cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
           path: state.enc
@@ -126,7 +126,7 @@ jobs:
       #   · the shadow's and the comparison's logs are masked like every data step — the report lives in the Worker's KV only
       #   · its own small state (the token-stock id set) is kept encrypted in a cache of its own (cgstate-)
       - name: CoinGecko shadow — its kept state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
           path: cgstate.enc
@@ -161,7 +161,7 @@ jobs:
           tar -cz out-shadow/cg-state.json | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out cgstate.enc
       - name: …in its cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
           path: cgstate.enc

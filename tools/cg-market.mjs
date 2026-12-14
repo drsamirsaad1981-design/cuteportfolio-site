@@ -7,6 +7,26 @@ const TOKEN_STOCK_CATS = ["tokenized-stock", "xstocks-ecosystem", "bstocks-ecosy
 const BSTOCKS_CAT = "bstocks-ecosystem";
 const PEG_CATS = ["stablecoins"];
 const FUND_CATS = ["tokenized-treasury", "tokenized-treasury-bills", "tokenized-private-credit"];
+const FUND_CAT_RX = /tokeni[sz]ed[- ](us[- ])?(treasur|funds?\b|bonds?\b|credit|private|money)|\bt-?bills?\b|\bt-?bonds?\b|money[- ]?market[- ]funds?\b/i;
+const FUND_CAT_NOT = /stable|backed|compan|reserve|dao|lending|protocol|ecosystem|governance|launchpad|portfolio|\bgold\b|stocks?\b/i;
+const FUND_CAT_MAX = 6;
+function fundCats(cats, max = FUND_CAT_MAX) {
+  if (!Array.isArray(cats) || !cats.length) return { ids: FUND_CATS.slice(), explicit: FUND_CATS.slice(), rule: [], matched: [], missing: [], listed: false };
+  const listed = new Set(), out = [];
+  for (const c of cats) if (c && c.id) listed.add(String(c.id));
+  const matched = [];
+  for (const c of cats) {
+    if (!c || !c.id) continue;
+    const id = String(c.id), name = String(c.name || "");
+    if (FUND_CATS.includes(id)) continue;
+    const hay = id + " " + name;
+    if (FUND_CAT_RX.test(hay) && !FUND_CAT_NOT.test(hay) && !matched.includes(id)) matched.push(id);
+  }
+  for (const id of FUND_CATS) if (listed.has(id)) out.push(id);
+  for (const id of matched) if (!out.includes(id)) out.push(id);
+  const ids = out.slice(0, max);
+  return { ids, explicit: ids.filter((id) => FUND_CATS.includes(id)), rule: ids.filter((id) => !FUND_CATS.includes(id)), matched, missing: FUND_CATS.filter((id) => !listed.has(id)), listed: true };
+}
 const FUND_ALWAYS = /^(FIGR_HELOC)$/;
 const FUND_SYM = /^(BUIDL|USYC|USTB|USTBL|OUSG|JTRSY|JAAA|EUTBL|BENJI|FOBXX|TBILL|STBT|WTGXX|VBILL|ACRED|XEVT|FIGR_HELOC)$/;
 const FUND_NAME = /treasur(y|ies)|\bt-?bills?\b|money market|government securities|liquidity fund|\bclo\b|private credit|home equity|\bheloc\b|institutional digital/i;
@@ -97,9 +117,10 @@ function flatCg(c, band) {
   }
   return hi / lo - 1 < band;
 }
-function isFundCg(c, ids) {
+function isFundCg(c, ids, rule = null, isPeg = null) {
   if (!c) return "";
   if (ids && ids.has(String(c.id))) return "category";
+  if (rule && rule.has(String(c.id)) && flatCg(c, 0.03) && !(isPeg && isPeg(c))) return "rule";
   const sym = String(c.symbol || "").toUpperCase(), nm = String(c.name || "");
   const line = (c.sparkline_in_7d && c.sparkline_in_7d.price || []).filter((v) => v > 0);
   if (FUND_SYM.test(sym)) {
@@ -149,16 +170,25 @@ function cgSectors(cats, rows) {
   return cats.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change_24h)).sort((a, b) => b.market_cap - a.market_cap).slice(0, 120).map((c) => ({ id: String(c.id), name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change_24h).toFixed(2), syms: (c.top_3_coins_id || []).map((i) => sym.get(i)).filter(Boolean).slice(0, 3) }));
 }
 async function daySet(api, st0, cats0, nowMs, extra, known, log = () => {
-}) {
-  const cats = known ? cats0.filter((c) => known.has(c)) : cats0, skipped = known ? cats0.filter((c) => !known.has(c)) : [];
+}, { pages = CAT_PAGES, max = Infinity, name = "set" } = {}) {
+  let cats = known ? cats0.filter((c) => known.has(c)) : cats0;
+  const skipped = known ? cats0.filter((c) => !known.has(c)) : [];
   const st = st0 && Array.isArray(st0.ids) ? st0 : { at: 0, tried: 0, ids: [] };
   let ids = new Set(st.ids), out, okN = 0;
   if (!(nowMs - (st.at || 0) < DAY) && !(nowMs - (st.tried || 0) < H)) {
+    if (cats.length > max) {
+      if (max < 1) {
+        log("cg:", name, "— no budget left: not asked, the old set kept");
+        return { st: { at: st.at || 0, tried: nowMs, ids: [], asked: 0, ok: 0 }, ids };
+      }
+      log("cg:", name, "— the budget holds", max, "of", cats.length, "categories; left out today:", cats.slice(max).join(", "));
+      cats = cats.slice(0, max);
+    }
     const fresh = new Set();
     let all = true;
     for (const cat of cats) {
       let ok = true;
-      for (let pg = 1; pg <= CAT_PAGES; pg++) {
+      for (let pg = 1; pg <= pages; pg++) {
         const a = await api.get(`/coins/markets?vs_currency=usd&category=${encodeURIComponent(cat)}&per_page=${PER}&page=${pg}`);
         if (!Array.isArray(a)) {
           ok = false;
@@ -166,6 +196,7 @@ async function daySet(api, st0, cats0, nowMs, extra, known, log = () => {
         }
         for (const c of a) if (c && c.id) fresh.add(String(c.id));
         if (a.length < PER) break;
+        if (pg === pages && pages < CAT_PAGES) log("cg:", name, "— a full first page:", cat, "may hold more (one page kept)");
       }
       if (ok) okN++;
       else all = false;
@@ -217,8 +248,13 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
   const knownCats = Array.isArray(cats) && cats.length ? new Set(cats.map((c) => c && String(c.id)).filter(Boolean)) : null;
   const S = await daySet(api, state.stocks, TOKEN_STOCK_CATS.filter((c) => c !== BSTOCKS_CAT), nowMs, bs, knownCats, log);
   const P = await daySet(api, state.pegs, PEG_CATS, nowMs, null, knownCats, log);
-  const F = await daySet(api, state.funds, FUND_CATS, nowMs, null, knownCats, log);
-  for (const [k, x] of [["stocks", S], ["pegs", P], ["funds", F]]) {
+  const fc = fundCats(cats);
+  if (fc.listed) log("cg: fund categories chosen from CoinGecko's list:", fc.ids.length, "·", fc.ids.join(", ") || "(none)", "· by the rule", fc.matched.length);
+  if (fc.missing.length) log("cg: category ids not in CoinGecko's list — skipped:", fc.missing.join(", "));
+  const room = () => api.budget - api.calls - 1;
+  const F = await daySet(api, state.funds, fc.explicit, nowMs, null, knownCats, log, { pages: 1, max: room(), name: "funds" });
+  const R = await daySet(api, state.fundsRule, fc.rule, nowMs, null, knownCats, log, { pages: 1, max: room(), name: "fund rule" });
+  for (const [k, x] of [["stocks", S], ["pegs", P], ["funds", F], ["fundsRule", R]]) {
     if (x.st.asked != null) log("cg:", k, "categories", x.st.ok, "of", x.st.asked, "answered");
     delete x.st.asked;
     delete x.st.ok;
@@ -227,8 +263,9 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
   }
   const byName = M && M.isTokenStock ? M.isTokenStock : null;
   const build = () => {
-    const seen = new Set(), eur = eurRate(raw, P.ids), rows = [], funds = [];
+    const seen = new Set(), eur = eurRate(raw, P.ids), rows = [], funds = [], by = { category: 0, rule: 0, ticker: 0, name: 0 };
     let stocksOut = 0, fundsOut = 0, pegs = 0;
+    const isPeg = (c) => P.ids.has(String(c.id)) || pegNear(c, eur);
     for (const c of raw) {
       if (!c || !c.id || seen.has(c.id)) continue;
       seen.add(c.id);
@@ -236,9 +273,10 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
         stocksOut++;
         continue;
       }
-      const why = isFundCg(c, F.ids);
+      const why = isFundCg(c, F.ids, R.ids, isPeg);
       if (why) {
         fundsOut++;
+        by[why]++;
         if (funds.length < 100) funds.push({ id: String(c.id), sym: String(c.symbol || "").toUpperCase(), name: String(c.name || "").slice(0, 80), rank: num(c.market_cap_rank), why });
         continue;
       }
@@ -249,7 +287,7 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
       }
       rows.push(r);
     }
-    return { rows, funds, stocksOut, fundsOut, pegs, visible: rows.filter((r) => visibleRow(r, M)).length };
+    return { rows, funds, by, stocksOut, fundsOut, pegs, visible: rows.filter((r) => visibleRow(r, M)).length };
   };
   let b = build();
   if (b.visible < MIN_VISIBLE && full && pages === PAGES) {
@@ -285,8 +323,9 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
   out.sectors = cgSectors(cats, out.rows);
   const ages = raw.slice(0, 100).map((c) => nowMs - Date.parse(c && c.last_updated)).filter((v) => v >= 0).sort((a, b2) => a - b2);
   const ageMin = ages.length ? Math.round(ages[Math.floor(ages.length / 2)] / 6e4) : null;
-  out.n = { raw: raw.length, pages, rows: out.rows.length, visible: b.visible, top: out.top.length, stocksOut: b.stocksOut, fundsOut: b.fundsOut, pegs: b.pegs, stocks: out.stocks.length, sectors: out.sectors ? out.sectors.length : 0, global: !!out.global, stockIds: S.ids.size, pegIds: P.ids.size, fundIds: F.ids.size, ageMin };
+  out.n = { raw: raw.length, pages, rows: out.rows.length, visible: b.visible, top: out.top.length, stocksOut: b.stocksOut, fundsOut: b.fundsOut, pegs: b.pegs, stocks: out.stocks.length, sectors: out.sectors ? out.sectors.length : 0, global: !!out.global, stockIds: S.ids.size, pegIds: P.ids.size, fundIds: F.ids.size, fundRuleIds: R.ids.size, fundsBy: b.by, ageMin };
   log("cg: rows", out.rows.length, "· shown by the app", b.visible, "· tokenized stocks left out", b.stocksOut, "· fund shares left out", b.fundsOut, "· pegs tagged", b.pegs, "· pages", pages, "· bStocks", out.stocks.length, "· sectors", out.n.sectors, "· totals", out.global ? "yes" : "no", "· last update of the top 100, median", ageMin, "min ago");
+  log("cg: fund shares left out by reason — category", b.by.category, "· rule", b.by.rule, "· ticker", b.by.ticker, "· name", b.by.name);
   return out;
 }
 function appMarket(root) {
@@ -362,6 +401,9 @@ export {
   DEADLINE,
   FUND_ALWAYS,
   FUND_CATS,
+  FUND_CAT_MAX,
+  FUND_CAT_NOT,
+  FUND_CAT_RX,
   FUND_NAME,
   FUND_SYM,
   MAX_PAGES,
@@ -383,6 +425,7 @@ export {
   client,
   eurRate,
   flatCg,
+  fundCats,
   isFundCg,
   isTokenStockCg,
   knownFrom,

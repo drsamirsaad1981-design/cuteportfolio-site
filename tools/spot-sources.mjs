@@ -19,17 +19,28 @@ async function getJson(url, { headers = {}, tries = 2, text = false, ms = 3e4 } 
   }
   return { ok: false, status: 0 };
 }
-const MC_SYM = { gold: "XAU", silver: "XAG", platinum: "XPT", palladium: "XPD", copper: "HG", aluminum: "ALI", nickel: "NI", zinc: "ZN", lead: "PB", tin: "SN", steel: "JBP", cobalt: "CO", lithium: "LC", uranium: "UXA" };
+const MC_SYM = { gold: "XAU", silver: "XAG", platinum: "XPT", palladium: "XPD", copper: "HG", aluminum: "ALI", nickel: "NI", zinc: "ZN", lead: "PB", steel: "JBP", cobalt: "CO", lithium: "LC", uranium: "UXA" };
+const METALS_FIX = "jbp-usd-2026-12-14";
+const STEEL_MAX = 1500;
+function metalOk(k, price) {
+  const v = +price;
+  return v > 0 && isFinite(v) && !(k === "steel" && v > STEEL_MAX);
+}
+function keptMetals(oldMetals, oldFix) {
+  const reset = oldFix !== METALS_FIX;
+  return { reset, list: (Array.isArray(oldMetals) ? oldMetals : []).filter((x) => x && MC_SYM[x.k] && !(reset && x.k === "steel")) };
+}
 async function metalCharts(key) {
   if (!key) return { none: "no key" };
   const r = await getJson(`${MC}/prices`, { headers: { authorization: "Bearer " + key }, tries: 1 });
   if (!r.ok) return { none: "HTTP " + r.status };
-  const d = r.j && r.j.data, out = {};
+  const d = r.j && r.j.data, out = {}, refused = [];
   if (d) for (const [k, s] of Object.entries(MC_SYM)) {
     const x = d[s];
-    if (x && +x.price > 0) out[k] = { price: +x.price, ch24: isFinite(+x.changePercent24h) ? +x.changePercent24h : null, at: x.timestamp && isFinite(Date.parse(x.timestamp)) ? new Date(x.timestamp).toISOString() : null };
+    if (x && +x.price > 0 && !metalOk(k, x.price)) refused.push(k);
+    if (x && metalOk(k, x.price)) out[k] = { price: +x.price, ch24: isFinite(+x.changePercent24h) ? +x.changePercent24h : null, at: x.timestamp && isFinite(Date.parse(x.timestamp)) ? new Date(x.timestamp).toISOString() : null };
   }
-  return Object.keys(out).length ? { by: out } : { none: "no metal in the answer" };
+  return Object.keys(out).length ? { by: out, ...refused.length ? { refused } : {} } : { none: "no metal in the answer" + (refused.length ? " (refused: " + refused.join(", ") + ")" : ""), ...refused.length ? { refused } : {} };
 }
 async function xaDay(d, ms = 3e4) {
   for (const h of XA_HOSTS) {
@@ -90,11 +101,15 @@ export {
   MC_CREDIT,
   MC_EVERY,
   MC_SYM,
+  METALS_FIX,
+  STEEL_MAX,
   XA_HOSTS,
   ecbRates,
   isoDay,
+  keptMetals,
   metalCharts,
   metalHistory,
+  metalOk,
   xaDay,
   xaLatest,
   xaValues

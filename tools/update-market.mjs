@@ -276,28 +276,30 @@ async function main() {
   {
     const nowMs2 = Date.parse(now), dayOf = (t) => SP.isoDay(t), today = dayOf(nowMs2), DK = 40;
     const DK_LONG = 400, LONG = ["gold", "silver"], XA_BACK = 40;
-    const oldM = Array.isArray(old.metals) ? old.metals : [], oldFx = old.fx && typeof old.fx === "object" ? old.fx : {}, P0 = old.parts || {};
+    const kept = SP.keptMetals(old.metals, old.metalsFix), oldM = kept.list, oldFx = old.fx && typeof old.fx === "object" ? old.fx : {}, P0 = old.parts || {};
     const okAt = P0.mc ? Date.parse(P0.mc) : 0, tryAt = P0.mcTry ? Date.parse(P0.mcTry) : 0;
     let mc = null;
-    if (nowMs2 - okAt >= SP.MC_EVERY && nowMs2 - tryAt >= 36e5) {
+    if ((kept.reset || nowMs2 - okAt >= SP.MC_EVERY) && nowMs2 - tryAt >= 36e5) {
       mc = await SP.metalCharts(process.env.METALCHARTS_KEY);
       if (mc.by) {
         snap.parts.mc = now;
         log("metals: MetalCharts", Object.entries(mc.by).map(([k, v]) => k + " " + v.price).join(", "));
+        if (mc.refused) log("metals: MetalCharts, refused (out of range — steel over $" + SP.STEEL_MAX + " / t is a yuan reading):", mc.refused.join(", "));
       } else {
         log("metals: MetalCharts", mc.none);
         if (process.env.METALCHARTS_KEY) snap.parts.mcTry = now;
       }
     }
+    if (kept.reset) log("metals: the steel fix (" + SP.METALS_FIX + ") — steel's saved price and days dropped");
     if (!snap.parts.mc && P0.mc) snap.parts.mc = P0.mc;
     if (!snap.parts.mcTry && P0.mcTry) snap.parts.mcTry = P0.mcTry;
     const xaNow = SP.xaValues(await SP.xaLatest(nowMs2));
     if (!xaNow) log("metals: exchange-api did not answer");
-    const daysOf = (e) => new Map(e && Array.isArray(e.days) ? e.days.filter((x) => Array.isArray(x) && x[1] > 0) : []);
+    const daysOf = (e, k) => new Map(e && Array.isArray(e.days) ? e.days.filter((x) => Array.isArray(x) && SP.metalOk(k, x[1])) : []);
     const XAK = ["gold", "silver", "platinum", "palladium", "EGP", "SAR"], keep = {};
     const MCK = Object.keys(SP.MC_SYM).filter((k) => !XAK.includes(k));
-    for (const k of XAK) keep[k] = daysOf(k.length === 3 ? oldFx[k] : oldM.find((x) => x.k === k));
-    for (const k of MCK) keep[k] = daysOf(oldM.find((x) => x.k === k));
+    for (const k of XAK) keep[k] = daysOf(k.length === 3 ? oldFx[k] : oldM.find((x) => x.k === k), k);
+    for (const k of MCK) keep[k] = daysOf(oldM.find((x) => x.k === k), k);
     if (xaNow && xaNow.day < today) {
       for (const k of XAK) if (xaNow[k] > 0 && !keep[k].has(xaNow.day)) keep[k].set(xaNow.day, xaNow[k]);
     }
@@ -317,12 +319,12 @@ async function main() {
       log("metals: exchange-api, the daily closes of", got, "of", want.length, "day(s) filled");
     }
     {
-      const tried0 = old.xaTried && typeof old.xaTried === "object" ? old.xaTried : {}, tried = {}, yearFrom = dayOf(nowMs2 - DK_LONG * DAY);
-      for (const [d, t] of Object.entries(tried0)) if (d >= yearFrom && LONG.some((k) => !keep[k].has(d))) tried[d] = t;
+      const tried0 = old.xaTried && typeof old.xaTried === "object" ? old.xaTried : {}, tried2 = {}, yearFrom = dayOf(nowMs2 - DK_LONG * DAY);
+      for (const [d, t] of Object.entries(tried0)) if (d >= yearFrom && LONG.some((k) => !keep[k].has(d))) tried2[d] = t;
       const back = [];
       for (let i = 32; i < DK_LONG && back.length < XA_BACK; i++) {
         const d = dayOf(nowMs2 - i * DAY);
-        if (LONG.some((k) => !keep[k].has(d)) && !(tried[d] && nowMs2 - Date.parse(tried[d]) < DAY)) back.push(d);
+        if (LONG.some((k) => !keep[k].has(d)) && !(tried2[d] && nowMs2 - Date.parse(tried2[d]) < DAY)) back.push(d);
       }
       let got = 0, asked = 0, miss = 0;
       for (const d of back) {
@@ -331,28 +333,38 @@ async function main() {
         const v = SP.xaValues(await SP.xaDay(d, 8e3));
         if (!v) {
           miss++;
-          tried[d] = now;
+          tried2[d] = now;
           continue;
         }
         miss = 0;
         got++;
-        delete tried[d];
+        delete tried2[d];
         for (const k of LONG) if (v[k] > 0 && !keep[k].has(v.day)) keep[k].set(v.day, v[k]);
-        if (v.day !== d && LONG.some((k) => !keep[k].has(d))) tried[d] = now;
+        if (v.day !== d && LONG.some((k) => !keep[k].has(d))) tried2[d] = now;
       }
-      if (Object.keys(tried).length) snap.xaTried = tried;
+      if (Object.keys(tried2).length) snap.xaTried = tried2;
       if (back.length) log("metals: exchange-api, gold / silver's year:", got, "of", asked, "older day(s) filled" + (miss >= 3 ? " — 3 misses in a row, the rest waits for a later run" : ""));
     }
     const hTry = {};
     for (const x of oldM) if (x.hTry) hTry[x.k] = x.hTry;
-    if (process.env.METALCHARTS_KEY && !(P0.mcHist && nowMs2 - Date.parse(P0.mcHist) < 20 * 36e5)) {
-      const due = MCK.filter((k) => keep[k].size < 8 && !(hTry[k] && nowMs2 - Date.parse(hTry[k]) < DAY)).slice(0, 2);
+    const R0 = old.steelRefill && typeof old.steelRefill === "object" ? old.steelRefill : null, refill = kept.reset || !!R0;
+    const steelLive = !!(mc && mc.by && mc.by.steel) || oldM.some((x) => x.k === "steel" && x.src === "MetalCharts" && SP.metalOk("steel", x.price));
+    let tried = R0 && R0.tried && isFinite(Date.parse(R0.tried)) ? R0.tried : null;
+    const steelDue = refill && steelLive && keep.steel.size < 8 && !(tried && nowMs2 - Date.parse(tried) < DAY);
+    if (process.env.METALCHARTS_KEY && (steelDue || !(P0.mcHist && nowMs2 - Date.parse(P0.mcHist) < 20 * 36e5))) {
+      let due = MCK.filter((k) => keep[k].size < 8 && !(hTry[k] && nowMs2 - Date.parse(hTry[k]) < DAY) && !(k === "steel" && refill && !steelLive));
+      if (steelDue && !due.includes("steel")) due.push("steel");
+      due = due.sort((a2, b) => refill ? (b === "steel") - (a2 === "steel") : 0).slice(0, 2);
       for (const k of due) {
         const h = await SP.metalHistory(process.env.METALCHARTS_KEY, SP.MC_SYM[k]);
         hTry[k] = now;
+        if (k === "steel" && refill) {
+          tried = now;
+          log("metals: the steel fix — its month asked from MetalCharts' history");
+        }
         if (h instanceof Map) {
           let n = 0;
-          for (const [d, v] of h) if (d < today && !keep[k].has(d)) {
+          for (const [d, v] of h) if (d < today && !keep[k].has(d) && SP.metalOk(k, v)) {
             keep[k].set(d, v);
             n++;
           }
@@ -362,6 +374,8 @@ async function main() {
       if (due.length) snap.parts.mcHist = now;
       else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
     } else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
+    if (refill && keep.steel.size < 8) snap.steelRefill = { since: R0 && R0.since || now, ...tried ? { tried } : {} };
+    else if (refill) log("metals: the steel fix — refill done,", keep.steel.size, "day(s) kept");
     const r7 = (v) => +(+v).toPrecision(7);
     const finish = (days, price, mcCh, dk = DK) => {
       days.set(today, price);
@@ -369,20 +383,21 @@ async function main() {
       const prev = past.length ? past[past.length - 1][1] : null, wkDay = dayOf(nowMs2 - 7 * DAY), wk = past.filter((x) => x[0] <= wkDay).pop();
       return { price, prev: prev ? r7(prev) : null, ch24: mcCh != null ? +mcCh.toFixed(3) : prev ? +((price / prev - 1) * 100).toFixed(3) : null, ch7: wk ? +((price / wk[1] - 1) * 100).toFixed(3) : null, spark: ds.slice(-22).map((x) => r7(x[1])), days: ds.map((x) => [x[0], r7(x[1])]) };
     };
-    const METALS = [["gold", "XAU", "oz"], ["silver", "XAG", "oz"], ["platinum", "XPT", "oz"], ["palladium", "XPD", "oz"], ["copper", "HG", "lb"], ["aluminum", "ALI", "mt"], ["nickel", "NI", "mt"], ["zinc", "ZN", "mt"], ["lead", "PB", "mt"], ["tin", "SN", "mt"], ["steel", "JBP", "mt"], ["cobalt", "CO", "lb"], ["lithium", "LC", "mt"], ["uranium", "UXA", "lb"]];
+    const METALS = [["gold", "XAU", "oz"], ["silver", "XAG", "oz"], ["platinum", "XPT", "oz"], ["palladium", "XPD", "oz"], ["copper", "HG", "lb"], ["aluminum", "ALI", "mt"], ["nickel", "NI", "mt"], ["zinc", "ZN", "mt"], ["lead", "PB", "mt"], ["steel", "JBP", "mt"], ["cobalt", "CO", "lb"], ["lithium", "LC", "mt"], ["uranium", "UXA", "lb"]];
     const metals = [];
     for (const [k, sym, unit] of METALS) {
       const was = oldM.find((x) => x.k === k), fresh = mc && mc.by && mc.by[k];
       let live = null;
       if (fresh) live = { price: fresh.price, at: fresh.at || now, src: "MetalCharts", mcCh: fresh.ch24 };
-      else if (was && was.src === "MetalCharts" && was.price > 0 && (MCK.includes(k) || nowMs2 - Date.parse(was.at || 0) < 12 * 36e5)) live = { price: was.price, at: was.at, src: "MetalCharts", mcCh: was.ch24 != null && dayOf(Date.parse(was.at || 0)) === today ? was.ch24 : null };
+      else if (was && was.src === "MetalCharts" && SP.metalOk(k, was.price) && (MCK.includes(k) || nowMs2 - Date.parse(was.at || 0) < 12 * 36e5)) live = { price: was.price, at: was.at, src: "MetalCharts", mcCh: was.ch24 != null && dayOf(Date.parse(was.at || 0)) === today ? was.ch24 : null };
       else if (xaNow && xaNow[k] > 0) live = { price: xaNow[k], at: xaNow.day + "T00:00:00.000Z", src: "exchange-api", mcCh: null };
       if (!live) {
-        if (was) metals.push(was);
+        if (was && (!(was.price > 0) || SP.metalOk(k, was.price))) metals.push(was);
         continue;
       }
       metals.push({ k, sym, unit, ...finish(keep[k], r7(live.price), live.mcCh, LONG.includes(k) ? DK_LONG : DK), at: live.at, src: live.src, ...hTry[k] ? { hTry: hTry[k] } : {} });
     }
+    snap.metalsFix = SP.METALS_FIX;
     if (metals.length) {
       snap.metals = metals;
       if (metals.some((m) => !oldM.includes(m))) snap.parts.metals = now;
@@ -752,6 +767,7 @@ async function links(top, stocks = [], metals = []) {
       log("links: CoinCodex stock pages", seen, "of", asked);
     } else log("links: CoinCodex stock pages: only", seen, "of", asked, "answered — kept the last list");
   }
+  for (const o of [out.metal, out.metalTry]) for (const k of Object.keys(o || {})) if (!SP.MC_SYM[k]) delete o[k];
   const fresh = metals.filter((m) => m.k && !(out.metal || {})[m.k] && !((out.metalTry || {})[m.k] === today));
   if (metals.length && (today - (out.metalDay || 0) >= 7 || fresh.length)) {
     const all = today - (out.metalDay || 0) >= 7, ok = all ? {} : { ...out.metal || {} }, tried = { ...out.metalTry || {} };

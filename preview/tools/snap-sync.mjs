@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 const SNAP_FILES = ["market.json", "top500.json", "etf.json", "macro.json", "alt.json", "btcday.json", "rainbow.json", "tgsig.json", "tgpx.json"];
 const WORKER = process.env.SNAP_WORKER || "https://samsam-analysis.dr-samir-saad-1981.workers.dev";
 const AUD = "cute-portfolio-snap";
+const CG_MARK = /"src"\s*:\s*"(cg|CoinGecko)"/;
 async function oidc(env = process.env, fetchFn = fetch) {
   const u = env.ACTIONS_ID_TOKEN_REQUEST_URL, t = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!u || !t) throw new Error("no OIDC (the workflow needs permissions: id-token: write)");
@@ -110,7 +111,7 @@ async function push(dir, { token, fetchFn = fetch, log = console.log, seen = nul
     }
     try {
       const r = await fetchFn(`${WORKER}/prices/m/${f}`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body });
-      log(`push ${f}: ${r.status}`);
+      log(`push ${f}: ${r.status}${r.status === 410 ? " (past its 24 h — gone)" : ""}`);
       if (!r.ok) {
         all = false;
         delete kept[f];
@@ -145,6 +146,30 @@ async function pushShadow(dir, { token, fetchFn = fetch, log = console.log } = {
     }
   }
   return n;
+}
+const DAILY = ["cg-alt.json", "cg-season.json", "cg-stables.json", "cg-stocks.json", "cg-close.json"];
+async function pushDaily(dir, files = DAILY, { token, fetchFn = fetch, log = console.log } = {}) {
+  const sent = {};
+  for (const f of files) {
+    if (!DAILY.includes(f)) {
+      log(`push ${f}: not a daily file`);
+      continue;
+    }
+    const p = path.join(dir, f);
+    if (!fs.existsSync(p)) {
+      log(`push ${f}: no file`);
+      continue;
+    }
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${f}`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: fs.readFileSync(p, "utf8"), signal: AbortSignal.timeout(2e4) });
+      log(`push ${f}: ${r.status}`);
+      sent[f] = !!r.ok;
+    } catch (e) {
+      log(`push ${f}: ${String(e && e.message).slice(0, 80)}`);
+      sent[f] = false;
+    }
+  }
+  return sent;
 }
 async function alerts({ token, fetchFn = fetch, log = console.log } = {}) {
   try {
@@ -192,6 +217,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
 }
 export {
+  CG_MARK,
+  DAILY,
   SHADOW,
   SNAP_FILES,
   WORKER,
@@ -201,6 +228,7 @@ export {
   pull,
   pullP,
   push,
+  pushDaily,
   pushP,
   pushShadow
 };

@@ -4,6 +4,8 @@ import vm from "node:vm";
 import * as SP from "./spot-sources.mjs";
 import * as CM from "./cmc-market.mjs";
 import * as ST from "./cmc-stables.mjs";
+import { cgSettle, top500Alive } from "./cg-keep.mjs";
+import * as FG from "./cg-fng.mjs";
 const OUT = path.resolve(process.argv[2] || "out", "m");
 const FILE = path.join(OUT, "market.json");
 const HIST = path.join(OUT, "hist.json");
@@ -48,7 +50,7 @@ async function cmcRaw(p) {
   }
   return j.data;
 }
-const fngLabel = (v) => v < 20 ? "Extreme Fear" : v < 40 ? "Fear" : v < 60 ? "Neutral" : v < 80 ? "Greed" : "Extreme Greed";
+const fngLabel = FG.fngLabel;
 const sleep = (ms) => new Promise((r) => setTimeout(r, process.env.CG_FAST ? Math.min(ms, 50) : ms));
 const log = (...a) => console.log((new Date()).toISOString().slice(11, 19), "[market]", ...a);
 async function get(url, tries = 3, headers = {}) {
@@ -104,6 +106,7 @@ async function main() {
   } catch (_) {
   }
   for (const k of ["mvrv", "dxy", "funding", "stables"]) if (!snap[k] && old[k]) snap[k] = old[k];
+  if (MARKET_SRC === "cg") delete snap.stables;
   const nowMs = Date.parse(now);
   const IDMAP = path.join(OUT, "idmap.json"), SPARK = path.join(OUT, "spark.json");
   let idmap = { v: 1, map: {} }, spark = { v: 1, s: {} };
@@ -117,12 +120,15 @@ async function main() {
     if (j && j.s) spark = j;
   } catch (_) {
   }
-  let oldBig = [];
+  let oldBig = [], oldBigFile = null;
   try {
-    oldBig = JSON.parse(fs.readFileSync(path.join(OUT, "top500.json"), "utf8")).top || [];
+    oldBigFile = JSON.parse(fs.readFileSync(path.join(OUT, "top500.json"), "utf8"));
+    oldBig = oldBigFile && oldBigFile.top || [];
   } catch (_) {
   }
-  let all = [], big = [], list500 = [], cgRun = null;
+  const cgFresh = new Set();
+  const cmcFresh = new Set();
+  let all = [], big = [], list500 = [], cgRun = null, cgApi = null;
   if (MARKET_SRC === "cg") try {
     const CG = await import("./cg-market.mjs");
     const cgState = path.join(OUT, "cg-state.json");
@@ -131,7 +137,7 @@ async function main() {
       st = JSON.parse(fs.readFileSync(cgState, "utf8")) || {};
     } catch (_) {
     }
-    const api = CG.client({ key: process.env.CG_API_KEY || "", log, budget: +process.env.CG_BUDGET || CG.BUDGET });
+    const api = cgApi = CG.client({ key: process.env.CG_API_KEY || "", log, budget: +process.env.CG_BUDGET || CG.BUDGET });
     cgRun = await CG.marketStep({ api, M: appMarket(), state: st, known: CG.knownFrom(old, { top: oldBig }, idmap), oldStocks: old.stocks || [], nowMs, log });
     if (cgRun.rows.length >= 100) fs.writeFileSync(cgState, JSON.stringify(cgRun.state));
     log("coingecko calls this run:", api.calls);
@@ -143,21 +149,25 @@ async function main() {
     big = cgRun.big.slice(0, 400);
     snap.top = all;
     snap.parts.top = now;
-    fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: big }));
+    cgFresh.add("top");
+    fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: big, src: "cg", fetchedAt: nowMs }));
     if (cgRun.stocks.length) {
       snap.stocks = cgRun.stocks;
       snap.parts.stocks = now;
+      cgFresh.add("stocks");
     } else if (old.stocks) snap.stocks = old.stocks;
     if (cgRun.global) {
       snap.global = { ...cgRun.global, cg: { mcap: cgRun.global.mcap, vol: cgRun.global.vol, ch: cgRun.global.mcapCh24 } };
       snap.parts.dom = now;
+      cgFresh.add("global");
     }
     log("top (CoinGecko):", cgRun.rows.length, "coins");
   } else if (MARKET_SRC === "cg") {
     all = snap.top;
-    big = oldBig;
+    big = top500Alive(oldBigFile, nowMs) ? oldBig : [];
+    if (!big.length && oldBig.length) fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: [] }));
     if (old.stocks) snap.stocks = old.stocks;
-    log("top: CoinGecko no answer, kept the last lists");
+    log("top: CoinGecko no answer, kept the last lists (24 h at most)");
   }
   if (CMC_KEY && MARKET_SRC === "cmc") list500 = await cmcRaw(`/v1/cryptocurrency/listings/latest?start=1&limit=500&convert=USD&sort=market_cap&cryptocurrency_type=all`) || [];
   if (list500.length) {
@@ -173,6 +183,7 @@ async function main() {
     big = rows.slice(100);
     snap.top = all;
     snap.parts.top = now;
+    cmcFresh.add("top");
     fs.writeFileSync(path.join(OUT, "top500.json"), JSON.stringify({ updated: now, from: 101, top: big }));
     log("top (CoinMarketCap):", rows.length, "coins ·", rows.filter((r) => /^cmc-/.test(r.id)).length, "new to the app");
   } else if (MARKET_SRC === "cmc") {
@@ -181,38 +192,51 @@ async function main() {
     log("top: CoinMarketCap no answer, kept the last lists");
   }
   if (!snap.global) snap.global = old.global || null;
-  const oldF = old.fng, oldAt = Date.parse(oldF && oldF.at || old.parts && old.parts.fng || 0) || 0;
-  const fh = await cmc("/v3/fear-and-greed/historical?start=1&limit=35"), a = (Array.isArray(fh) ? fh : []).filter((x) => x && x.value != null && +x.timestamp > 0);
-  if (a.length) {
-    const today0 = Math.floor(Date.now() / DAY), rows = a.slice(0, 35).map((x) => [Math.floor(+x.timestamp * 1e3 / DAY), Math.round(+x.value)]);
-    const back = (n) => {
-      const r = rows.find((x) => x[0] === today0 - n) || rows.find((x) => x[0] === today0 - n - 1);
-      return r ? +r[1] : null;
-    };
-    const v = Math.round(+a[0].value);
-    snap.fng = { value: v, label: fngLabel(v), prev: back(1), week: back(7), month: back(30), src: "cmc", at: now, hist: rows };
-    snap.parts.fng = now;
-    log("fng (CoinMarketCap)", v);
-  } else if (oldF && oldF.src === "cmc" && Date.now() - oldAt < 6 * 36e5) {
-    snap.fng = { ...oldF };
-    log("fng: CoinMarketCap silent, kept its last one", oldF.value);
+  if (MARKET_SRC === "cmc") {
+    const oldF = old.fng, oldAt = Date.parse(oldF && oldF.at || old.parts && old.parts.fng || 0) || 0;
+    const fh = await cmc("/v3/fear-and-greed/historical?start=1&limit=35"), a = (Array.isArray(fh) ? fh : []).filter((x) => x && x.value != null && +x.timestamp > 0);
+    if (a.length) {
+      const today0 = Math.floor(Date.now() / DAY), rows = a.slice(0, 35).map((x) => [Math.floor(+x.timestamp * 1e3 / DAY), Math.round(+x.value)]);
+      const back = (n) => {
+        const r = rows.find((x) => x[0] === today0 - n) || rows.find((x) => x[0] === today0 - n - 1);
+        return r ? +r[1] : null;
+      };
+      const v = Math.round(+a[0].value);
+      snap.fng = { value: v, label: fngLabel(v), prev: back(1), week: back(7), month: back(30), src: "cmc", at: now, hist: rows };
+      snap.parts.fng = now;
+      log("fng (CoinMarketCap)", v);
+    } else if (oldF && oldF.src === "cmc" && Date.now() - oldAt < 6 * 36e5) {
+      snap.fng = { ...oldF };
+      log("fng: CoinMarketCap silent, kept its last one", oldF.value);
+    } else {
+      snap.fng = null;
+      log("fng: no answer");
+    }
   } else {
-    snap.fng = null;
-    log("fng: no answer");
+    const gNow = cgRun && cgRun.fngNow;
+    const r = await FG.fngStep({ api: cgApi, old: old.fng, gNow, nowMs: Date.parse(now), log });
+    if (r.fng) {
+      snap.fng = r.fng;
+      if (gNow || !r.kept || !snap.parts.fng) snap.parts.fng = now;
+      if (r.fng.fetchedAt === Date.parse(now)) cgFresh.add("fng");
+    } else {
+      snap.fng = null;
+      delete snap.parts.fng;
+    }
   }
   const sane = (v, max) => v != null && Math.abs(v) <= max ? v : null;
   let stockList = [], catsAll = null;
-  if (CMC_KEY) {
+  if (CMC_KEY && MARKET_SRC === "cmc") {
     catsAll = await cmcRaw("/v1/cryptocurrency/categories?limit=5000");
     const c = Array.isArray(catsAll) && catsAll.find((x) => x && /^bstocks$/i.test(String(x.name || "").trim()));
     if (c) idmap.cat = { id: c.id };
     else log("bstocks: the category was not found this run", idmap.cat ? "— the last one is used" : "");
-    if (MARKET_SRC === "cmc" && idmap.cat && idmap.cat.id) {
+    if (idmap.cat && idmap.cat.id) {
       const cd = await cmcRaw(`/v1/cryptocurrency/category?id=${encodeURIComponent(idmap.cat.id)}&limit=1000&convert=USD`);
       stockList = cd && Array.isArray(cd.coins) ? cd.coins : [];
     }
   }
-  if (CMC_KEY) try {
+  if (CMC_KEY && MARKET_SRC === "cmc") try {
     snap.stables = await ST.stablesStep({ raw: cmcRaw, cats: catsAll, file: path.join(OUT, "stables.json"), old: snap.stables || null, fs, log }) || snap.stables || null;
   } catch (e) {
     log("stables:", e.message);
@@ -220,9 +244,10 @@ async function main() {
   if (MARKET_SRC === "cg") {
   } else if (stockList.length) {
     const was = new Map((old.stocks || []).map((r) => [r.sym, r.id]));
-    snap.stocks = stockList.map((c) => CM.cmcRow(c, was.get(String(c.symbol || "").toUpperCase()))).filter((r) => r.price > 0).sort((a2, b) => (b.mcap || 0) - (a2.mcap || 0)).slice(0, 300).map((r) => ({ id: r.id, cmc: r.cmc, slug: r.slug, sym: r.sym, name: r.name, img: r.img, price: r.price, ch24: sane(r.ch24, 60), ch7: sane(r.ch7, 85), ch30: sane(r.ch30, 300), mcap: r.mcap || null, vol: r.vol || null, spark: [] }));
+    snap.stocks = stockList.map((c) => CM.cmcRow(c, was.get(String(c.symbol || "").toUpperCase()))).filter((r) => r.price > 0).sort((a, b) => (b.mcap || 0) - (a.mcap || 0)).slice(0, 300).map((r) => ({ id: r.id, cmc: r.cmc, slug: r.slug, sym: r.sym, name: r.name, img: r.img, price: r.price, ch24: sane(r.ch24, 60), ch7: sane(r.ch7, 85), ch30: sane(r.ch30, 300), mcap: r.mcap || null, vol: r.vol || null, spark: [] }));
     for (const r of snap.stocks) CM.sparkAdd(spark, r.cmc, r.price, nowMs);
     snap.parts.stocks = now;
+    cmcFresh.add("stocks");
     log("bstocks (CoinMarketCap):", snap.stocks.length);
   } else {
     if (old.stocks) snap.stocks = old.stocks;
@@ -254,19 +279,25 @@ async function main() {
         for (let k = 0; k < n; k++) {
           let t = 0;
           for (const r of S) {
-            const a2 = r[key] || [], v = a2.length ? a2[Math.max(0, a2.length - n + k)] : r.price;
+            const a = r[key] || [], v = a.length ? a[Math.max(0, a.length - n + k)] : r.price;
             t += r.mcap / r.price * (v > 0 ? v : r.price);
           }
           out.push(Math.round(t));
         }
         return out;
       };
-      const mcap = Math.round(S.reduce((a2, r) => a2 + r.mcap, 0)), vol = Math.round(S.reduce((a2, r) => a2 + (r.vol || 0), 0));
+      const mcap = Math.round(S.reduce((a, r) => a + r.mcap, 0)), vol = Math.round(S.reduce((a, r) => a + (r.vol || 0), 0));
       const d24 = line("spark24", 25), d7 = line("spark", 43), hour = Math.floor(nowMs / 36e5) * 36e5, day = Math.floor(nowMs / 864e5);
-      const vh = (Array.isArray(ot.vh) ? ot.vh : []).filter((x) => x[0] > nowMs - 7 * 864e5 - 36e5 && x[0] !== hour).concat([[hour, vol]]).sort((a2, b) => a2[0] - b[0]);
-      const d30 = (Array.isArray(ot.d30) ? ot.d30 : []).filter((x) => x[0] > day - 31 && x[0] !== day).concat([[day, mcap, vol]]).sort((a2, b) => a2[0] - b[0]);
+      const keepOld = MARKET_SRC === "cmc" && ot.src !== "cg";
+      const vh = (keepOld && Array.isArray(ot.vh) ? ot.vh : []).filter((x) => x[0] > nowMs - 7 * 864e5 - 36e5 && x[0] !== hour).concat([[hour, vol]]).sort((a, b) => a[0] - b[0]);
+      const d30 = keepOld ? (Array.isArray(ot.d30) ? ot.d30 : []).filter((x) => x[0] > day - 31 && x[0] !== day).concat([[day, mcap, vol]]).sort((a, b) => a[0] - b[0]) : [];
       const v24 = vh.filter((x) => x[0] <= nowMs - 23.5 * 36e5 && x[0] >= nowMs - 25.5 * 36e5).pop();
       snap.stocksTot = { mcap, vol, n: S.length, ch24: d24[0] > 0 ? +((mcap / d24[0] - 1) * 100).toFixed(2) : null, volCh24: v24 && v24[1] > 0 ? +((vol / v24[1] - 1) * 100).toFixed(2) : null, d24, d7, d30, vh, at: now };
+      if (MARKET_SRC === "cg") {
+        snap.stocksTot.src = "cg";
+        snap.stocksTot.fetchedAt = nowMs;
+        cgFresh.add("stocksTot");
+      } else if (cmcFresh.has("stocks")) cmcFresh.add("stocksTot");
       log("bstocks total:", Math.round(mcap / 1e6) + "M", "vol", Math.round(vol / 1e6) + "M", "ch24", snap.stocksTot.ch24);
     } else if (ot.mcap) snap.stocksTot = ot;
   } catch (e) {
@@ -354,7 +385,7 @@ async function main() {
     if (process.env.METALCHARTS_KEY && (steelDue || !(P0.mcHist && nowMs2 - Date.parse(P0.mcHist) < 20 * 36e5))) {
       let due = MCK.filter((k) => keep[k].size < 8 && !(hTry[k] && nowMs2 - Date.parse(hTry[k]) < DAY) && !(k === "steel" && refill && !steelLive));
       if (steelDue && !due.includes("steel")) due.push("steel");
-      due = due.sort((a2, b) => refill ? (b === "steel") - (a2 === "steel") : 0).slice(0, 2);
+      due = due.sort((a, b) => refill ? (b === "steel") - (a === "steel") : 0).slice(0, 2);
       for (const k of due) {
         const h = await SP.metalHistory(process.env.METALCHARTS_KEY, SP.MC_SYM[k]);
         hTry[k] = now;
@@ -379,7 +410,7 @@ async function main() {
     const r7 = (v) => +(+v).toPrecision(7);
     const finish = (days, price, mcCh, dk = DK) => {
       days.set(today, price);
-      const ds = [...days].filter((x) => x[0] <= today).sort((a2, b) => a2[0] < b[0] ? -1 : 1).slice(-dk), past = ds.filter((x) => x[0] < today);
+      const ds = [...days].filter((x) => x[0] <= today).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-dk), past = ds.filter((x) => x[0] < today);
       const prev = past.length ? past[past.length - 1][1] : null, wkDay = dayOf(nowMs2 - 7 * DAY), wk = past.filter((x) => x[0] <= wkDay).pop();
       return { price, prev: prev ? r7(prev) : null, ch24: mcCh != null ? +mcCh.toFixed(3) : prev ? +((price / prev - 1) * 100).toFixed(3) : null, ch7: wk ? +((price / wk[1] - 1) * 100).toFixed(3) : null, spark: ds.slice(-22).map((x) => r7(x[1])), days: ds.map((x) => [x[0], r7(x[1])]) };
     };
@@ -424,17 +455,19 @@ async function main() {
   if (cgRun && cgRun.sectors && cgRun.sectors.length) {
     snap.sectors = cgRun.sectors;
     snap.parts.sectors = now;
+    cgFresh.add("sectors");
     log("sectors (CoinGecko)", cgRun.sectors.length);
   } else if (Array.isArray(catsAll) && catsAll.length) {
-    const sec = catsAll.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change)).sort((a2, b) => b.market_cap - a2.market_cap).slice(0, 120).map((c) => ({ id: c.id, name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change).toFixed(2), syms: [] }));
-    const named = sec.filter((x) => x.mcap >= 1e9), pick = [...[...named].sort((a2, b) => b.ch24 - a2.ch24).slice(0, 3), ...[...named].sort((a2, b) => a2.ch24 - b.ch24).slice(0, 3)];
+    const sec = catsAll.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change)).sort((a, b) => b.market_cap - a.market_cap).slice(0, 120).map((c) => ({ id: c.id, name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change).toFixed(2), syms: [], src: "cmc" }));
+    const named = sec.filter((x) => x.mcap >= 1e9), pick = [...[...named].sort((a, b) => b.ch24 - a.ch24).slice(0, 3), ...[...named].sort((a, b) => a.ch24 - b.ch24).slice(0, 3)];
     for (const x of new Set(pick)) {
       const cd = await cmcRaw(`/v1/cryptocurrency/category?id=${encodeURIComponent(x.id)}&limit=10&convert=USD`);
       const coins = cd && Array.isArray(cd.coins) ? cd.coins : [];
-      x.syms = coins.filter((c) => !STABLE_TAGS.test((c.tags || []).join(" "))).sort((a2, b) => ((b.quote || {}).USD || {}).market_cap - ((a2.quote || {}).USD || {}).market_cap).slice(0, 3).map((c) => String(c.symbol || "").toUpperCase());
+      x.syms = coins.filter((c) => !STABLE_TAGS.test((c.tags || []).join(" "))).sort((a, b) => ((b.quote || {}).USD || {}).market_cap - ((a.quote || {}).USD || {}).market_cap).slice(0, 3).map((c) => String(c.symbol || "").toUpperCase());
     }
     snap.sectors = sec;
     snap.parts.sectors = now;
+    cmcFresh.add("sectors");
     log("sectors (CoinMarketCap)", sec.length);
   } else {
     if (old.sectors) snap.sectors = old.sectors;
@@ -458,7 +491,7 @@ async function main() {
       log("whales: no answer, kept the last one");
     }
   }
-  const ca = await cmc("/v1/altcoin-season-index/latest");
+  const ca = MARKET_SRC === "cg" ? null : await cmc("/v1/altcoin-season-index/latest");
   const official = ca && ca.altcoin_index != null ? Math.round(+ca.altcoin_index) : null;
   if (official != null) log("alt season (CoinMarketCap):", official);
   let order = null, cmcList = [];
@@ -506,13 +539,27 @@ async function main() {
       log("total market cap (CoinMarketCap):", Math.round(tot / 1e9) + "B", "vol", Math.round((snap.global.vol || 0) / 1e9) + "B", "ch24", snap.global.mcapCh24, "· CoinGecko", Math.round((cgG.mcap || 0) / 1e9) + "B");
       snap.global = { ...snap.global, dom: { btc: r2(+gm.btc_dominance), eth: r2(+gm.eth_dominance || 0), usdt: usdt ? r2(mcOf(usdt) / tot * 100) : (snap.global.dom || {}).usdt || 0 }, domTop: top, domSrc: "cmc" };
       snap.parts.dom = now;
+      cmcFresh.add("global");
       log("dominance (CoinMarketCap): BTC", snap.global.dom.btc, "ETH", snap.global.dom.eth, "USDT", snap.global.dom.usdt, top.map((x) => x.join(" ")).join(", "));
     } else keepCmcGlobal(snap, old) || log("dominance: CoinMarketCap no answer, CoinGecko's kept");
   } catch (e) {
     log("dominance:", e.message);
     keepCmcGlobal(snap, old);
   }
-  try {
+  if (MARKET_SRC === "cg") {
+    const pool = all.concat(big.filter((r) => !all.some((t) => t.id === r.id)));
+    try {
+      await tgStrength(pool, order);
+    } catch (e) {
+      log("tg strength:", e.message);
+    }
+    try {
+      await tgPrices();
+    } catch (e) {
+      log("tg prices:", e.message);
+    }
+    snap.alt = null;
+  } else try {
     const alt = await altSeason(all.concat(big.filter((r) => !all.some((t) => t.id === r.id))), snap.global, order, official);
     try {
       await tgStrength(all.concat(big.filter((r) => !all.some((t) => t.id === r.id))), order);
@@ -539,7 +586,12 @@ async function main() {
       snap.parts.alt = now;
     } else if (old.alt) snap.alt = old.alt;
   }
-  if (!snap.top.length && !snap.global) {
+  {
+    const st = cgSettle(snap, old, nowMs, cgFresh, cmcFresh, { cgPath: MARKET_SRC === "cg" });
+    if (st.dropped.length) log("coingecko: past 24 h, dropped", st.dropped.join(", "));
+  }
+  const keepAny = snap.rainbow || snap.metals || snap.mvrv || snap.fx || snap.fng || snap.funding || snap.dxy;
+  if (!snap.top.length && !snap.global && !keepAny) {
     log("nothing to save yet");
     return;
   }

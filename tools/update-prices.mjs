@@ -91,6 +91,10 @@ async function get(url, tries = 4) {
   return void 0;
 }
 async function main() {
+  if (process.env.MARKET_SRC === "cg") {
+    log("MARKET_SRC=cg — the hourly price files are not written (the Worker serves histories)");
+    return;
+  }
   fs.mkdirSync(DIR, { recursive: true });
   const ids = coinIds();
   const files = new Map(ids.map((id) => [id, load(id)]));

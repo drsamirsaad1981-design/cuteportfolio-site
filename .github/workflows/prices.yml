@@ -28,7 +28,12 @@ defaults:
     shell: bash     # (with pipefail: a masked step still fails when its script fails)
 env:
   MASK: 's/[0-9]+([.,][0-9]+)*/#/g'
-  STATE: out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/tgsig.json out/m/tgpx.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
+  # 🦎 the coin lists' source: 'cmc' (CoinMarketCap — until the repo variable MARKET_SRC says 'cg') or 'cg' (CoinGecko, phase 2:
+  # update-market.mjs takes CoinGecko's lists, update-prices.mjs and the p/ bundle stop, tools/cg-daily.mjs runs once a day)
+  MARKET_SRC: ${{ vars.MARKET_SRC == 'cg' && 'cg' || 'cmc' }}
+  # what is kept between runs: tools/state-files.mjs picks from it — with MARKET_SRC=cg NO CoinGecko row or number is kept
+  # (CoinGecko's lists come back from the Worker each run; the CoinMarketCap path's memories and p/ are neither restored nor saved)
+  STATE: cg-daily-mark.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/tgsig.json out/m/tgpx.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
 jobs:
   update:
     if: github.repository == 'drsamirsaad1981-design/cuteportfolio-site' && github.ref == 'refs/heads/main'
@@ -59,10 +64,10 @@ jobs:
           SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
         run: |
           if [ -z "$SNAP_CACHE_KEY" ]; then echo "::error::SNAP_CACHE_KEY is not set — the job's private state cannot be kept"; exit 1; fi
-          if [ -f state.enc ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in state.enc | tar -xz || echo "the kept state could not be opened — starting from the Worker's copy"; fi
+          if [ -f state.enc ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in state.enc | tar -xz $(node tools/state-files.mjs skip) || echo "the kept state could not be opened — starting from the Worker's copy"; fi
           rm -f state.enc
       - name: …and what it lacked, from the Worker
-        run: node tools/snap-sync.mjs pull out m && node tools/snap-sync.mjs pull out p
+        run: node tools/snap-sync.mjs pull out m && if [ "$MARKET_SRC" != cg ]; then node tools/snap-sync.mjs pull out p; fi
         continue-on-error: true
       - name: Bitcoin rainbow
         run: node tools/update-rainbow.mjs out 2>&1 | sed -E "$MASK"
@@ -75,6 +80,7 @@ jobs:
         env:
           METALCHARTS_KEY: ${{ secrets.METALCHARTS_KEY }}
           CMC_API_KEY: ${{ secrets.CMC_API_KEY }}
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
         continue-on-error: true
       - name: ETF flows
         run: node tools/update-etf.mjs out 2>&1 | sed -E "$MASK"
@@ -85,12 +91,23 @@ jobs:
         run: node tools/update-prices.mjs out 2>&1 | sed -E "$MASK"
         env:
           CMC_API_KEY: ${{ secrets.CMC_API_KEY }}
+      # 🦎 CoinGecko, twice a UTC day (rounds from 00:30 and 12:30): Altcoin Season, the stablecoin supply, bStocks' 30 days and the
+      # 00:00 close — worked out from scratch into out-cgd/ (never out/, never the kept state, never the branch) and handed to the
+      # Worker, which keeps each file 24 h 15 min. Only the marker (the day and each part's outcome — no number) is kept.
+      - name: CoinGecko daily
+        if: env.MARKET_SRC == 'cg'
+        run: node tools/cg-daily.mjs out out-cgd 2>&1 | sed -E "$MASK"
+        env:
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+          CG_DAILY_MARK: cg-daily-mark.json
+        continue-on-error: true
+        timeout-minutes: 9
       # the private files go to the Worker (file names, sizes and status codes only); the branch gets the public ones — by name
       - name: Save
         run: |
           cd out
           SNAP_SEEN=../.snap-pushed.json node ../tools/snap-sync.mjs push . m || true
-          node ../tools/snap-sync.mjs push . p || true
+          if [ "$MARKET_SRC" != cg ]; then node ../tools/snap-sync.mjs push . p || true; fi
           git config user.name "price-history-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf 'Public files of the Cute Portfolio price job — written by .github/workflows/prices.yml on main. Do not edit.\n' > README.md
@@ -107,7 +124,7 @@ jobs:
           SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
         run: |
           if [ -z "$SNAP_CACHE_KEY" ]; then exit 0; fi
-          tar -cz --ignore-failed-read $STATE 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out state.enc
+          tar -cz --ignore-failed-read $(node tools/state-files.mjs keep) 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out state.enc
       - name: …in the cache
         if: always()
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -125,7 +142,9 @@ jobs:
       # (the job's token reads them back; the owner reads the report only). Each step may fail; the live job never notices.
       #   · the shadow's and the comparison's logs are masked like every data step — the report lives in the Worker's KV only
       #   · its own small state (the token-stock id set) is kept encrypted in a cache of its own (cgstate-)
+      #   · 🦎 it stops by itself once MARKET_SRC is 'cg' (review 1, N2: the live job then asks CoinGecko itself — no double calls)
       - name: CoinGecko shadow — its kept state
+        if: env.MARKET_SRC != 'cg'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
@@ -133,6 +152,7 @@ jobs:
           key: cgstate-${{ github.run_id }}
           restore-keys: cgstate-
       - name: CoinGecko shadow
+        if: env.MARKET_SRC != 'cg'
         run: |
           if [ -f cgstate.enc ] && [ -n "$SNAP_CACHE_KEY" ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in cgstate.enc | tar -xz || echo "the shadow's kept state could not be opened"; fi
           rm -f cgstate.enc
@@ -144,15 +164,17 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
       - name: …compared with the live snapshot
+        if: env.MARKET_SRC != 'cg'
         run: node tools/cg-compare.mjs out out-shadow 2>&1 | sed -E "$MASK"
         continue-on-error: true
         timeout-minutes: 1
       - name: …kept in the Worker (private)
+        if: env.MARKET_SRC != 'cg'
         run: node tools/snap-sync.mjs push-shadow out-shadow
         continue-on-error: true
         timeout-minutes: 2
       - name: …and its state (encrypted)
-        if: always()
+        if: always() && env.MARKET_SRC != 'cg'
         continue-on-error: true
         env:
           SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
@@ -160,7 +182,7 @@ jobs:
           if [ -z "$SNAP_CACHE_KEY" ] || [ ! -f out-shadow/cg-state.json ]; then exit 0; fi
           tar -cz out-shadow/cg-state.json | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out cgstate.enc
       - name: …in its cache
-        if: always()
+        if: always() && env.MARKET_SRC != 'cg'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:

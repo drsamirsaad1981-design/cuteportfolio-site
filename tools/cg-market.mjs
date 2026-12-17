@@ -39,6 +39,7 @@ const num = (v) => v === null || v === void 0 || v === "" || !isFinite(+v) ? nul
 const https = (u) => /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) ? String(u) : "";
 const MARKETS = (q) => `/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${PER}&sparkline=true&price_change_percentage=24h,7d,30d${q}`;
 const MAX_WAIT = 6e4, DEADLINE = 9e4, REQ_TIMEOUT = 15e3;
+import { fngNow } from "./cg-fng.mjs";
 function client({ key = "", base = CG_BASE, fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {
 }, budget = BUDGET, maxWait = MAX_WAIT, deadline = DEADLINE, timeout = REQ_TIMEOUT, now = () => Date.now() } = {}) {
   const t0 = now(), c = { calls: 0, refused: 0, waited: 0, budget };
@@ -167,7 +168,7 @@ function cgGlobal(g, rows, isExcluded) {
 function cgSectors(cats, rows) {
   if (!Array.isArray(cats)) return null;
   const sym = new Map((rows || []).map((r) => [r.id, r.sym]));
-  return cats.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change_24h)).sort((a, b) => b.market_cap - a.market_cap).slice(0, 120).map((c) => ({ id: String(c.id), name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change_24h).toFixed(2), syms: (c.top_3_coins_id || []).map((i) => sym.get(i)).filter(Boolean).slice(0, 3) }));
+  return cats.filter((c) => c && c.id && +c.market_cap >= 5e8 && isFinite(+c.market_cap_change_24h)).sort((a, b) => b.market_cap - a.market_cap).slice(0, 120).map((c) => ({ id: String(c.id), name: String(c.name || c.id).slice(0, 60), mcap: Math.round(+c.market_cap), ch24: +(+c.market_cap_change_24h).toFixed(2), syms: (c.top_3_coins_id || []).map((i) => sym.get(i)).filter(Boolean).slice(0, 3), src: "cg" }));
 }
 async function daySet(api, st0, cats0, nowMs, extra, known, log = () => {
 }, { pages = CAT_PAGES, max = Infinity, name = "set" } = {}) {
@@ -225,7 +226,7 @@ async function daySet(api, st0, cats0, nowMs, extra, known, log = () => {
 async function marketStep({ api, M = null, state = {}, known = new Map(), oldStocks = [], nowMs = Date.now(), log = () => {
 } }) {
   state = { ...state || {} };
-  const out = { rows: [], top: [], big: [], stocks: [], funds: [], global: null, sectors: null, state, n: {} };
+  const out = { rows: [], top: [], big: [], stocks: [], funds: [], global: null, sectors: null, fngNow: null, state, n: {} };
   const raw = [];
   let pages = 0, full = true;
   for (let p = 1; p <= PAGES; p++) {
@@ -321,6 +322,7 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
   }
   out.global = g ? cgGlobal(g, out.rows, M && M.isExcluded ? (r) => r.peg || M.isExcluded(r) : (r) => r.peg) : null;
   out.sectors = cgSectors(cats, out.rows);
+  out.fngNow = fngNow(g);
   const ages = raw.slice(0, 100).map((c) => nowMs - Date.parse(c && c.last_updated)).filter((v) => v >= 0).sort((a, b2) => a - b2);
   const ageMin = ages.length ? Math.round(ages[Math.floor(ages.length / 2)] / 6e4) : null;
   out.n = { raw: raw.length, pages, rows: out.rows.length, visible: b.visible, top: out.top.length, stocksOut: b.stocksOut, fundsOut: b.fundsOut, pegs: b.pegs, stocks: out.stocks.length, sectors: out.sectors ? out.sectors.length : 0, global: !!out.global, stockIds: S.ids.size, pegIds: P.ids.size, fundIds: F.ids.size, fundRuleIds: R.ids.size, fundsBy: b.by, ageMin };

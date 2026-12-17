@@ -1,0 +1,73 @@
+# 🧹 The CoinGecko move's purge — this repo's part (released 17 Dec 2026). Run by hand only, one step at a time:
+#   1. pause — disables "Price history" (prices.yml) so no run writes while the KV is purged (the private repo's APPLY run).
+#   2. caches — deletes the price job's state-* caches made BEFORE the release (encrypted; the CoinMarketCap era — a cache made
+#      after it holds no Coingecko row: tools/state-files.mjs) and every cgstate-* cache (the stopped phase-1 shadow).
+#      The next run refills what it lacks from the Worker (snap-sync.mjs pull out m).
+#   3. resume — enables prices.yml again and starts one run.
+name: CoinGecko purge — caches
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: 'Which step'
+        required: true
+        type: choice
+        options: ['(choose)', 'pause', 'caches', 'resume']
+        default: '(choose)'
+      confirm:
+        description: 'Type PURGE (needed for the caches step)'
+        required: false
+        default: ''
+      released_at:
+        description: 'caches: state-* made before this moment go (YYYY-MM-DDTHH:MM:SSZ)'
+        required: false
+        default: '2026-12-17T01:44:00Z'
+permissions:
+  actions: write   # this repo's workflows and Actions caches only
+concurrency:
+  group: cache-purge
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      STEP: ${{ inputs.step }}
+    steps:
+      - name: Refuse without a step
+        if: inputs.step != 'pause' && inputs.step != 'caches' && inputs.step != 'resume'
+        run: echo "refused — choose a step"; exit 1
+      - name: Pause the price job
+        if: inputs.step == 'pause'
+        run: |
+          gh workflow disable prices.yml -R "$REPO"
+          echo "prices.yml disabled — wait until no run is in progress or queued before the next step"
+          gh run list -R "$REPO" --workflow prices.yml --limit 5 --json status,createdAt -q '.[] | .status + " " + .createdAt'
+      - name: Delete the old state caches
+        if: inputs.step == 'caches'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          RELEASED_AT: ${{ inputs.released_at }}
+        run: |
+          [ "$CONFIRM" = "PURGE" ] || { echo "refused — type PURGE in 'confirm'"; exit 1; }
+          printf '%s' "$RELEASED_AT" | grep -Eqx '20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || { echo "refused — released_at must look like 2026-12-17T01:44:00Z"; exit 1; }
+          [ "$(date -u -d "$RELEASED_AT" +%s)" -lt "$(date -u +%s)" ] || { echo "refused — released_at is in the future"; exit 1; }
+          gh api "repos/$REPO/actions/workflows/prices.yml" -q .state | grep -qx disabled_manually || { echo "refused — pause prices.yml first"; exit 1; }
+          busy=$(gh run list -R "$REPO" --workflow prices.yml --limit 20 --json status -q '[.[] | select(.status != "completed")] | length')
+          [ "$busy" = "0" ] || { echo "refused — a prices.yml run is still in progress or queued"; exit 1; }
+          before() { gh cache list -R "$REPO" --key state- --limit 1000 --json id,key,createdAt | RA="$RELEASED_AT" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const t=Date.parse(process.env.RA);for(const c of JSON.parse(s))if(c.key.startsWith("state-")&&Date.parse(c.createdAt)<t)console.log(c.id)})'; }
+          shadow() { gh cache list -R "$REPO" --key cgstate- --limit 1000 --json id,key -q '.[] | select(.key | startswith("cgstate-")) | .id'; }
+          n=0; f=0; for id in $(before); do if gh cache delete "$id" -R "$REPO"; then n=$((n+1)); else f=$((f+1)); fi; done
+          m=0; for id in $(shadow); do if gh cache delete "$id" -R "$REPO"; then m=$((m+1)); else f=$((f+1)); fi; done
+          left=$(( $(before | wc -l) + $(shadow | wc -l) ))
+          kept=$(gh cache list -R "$REPO" --key state- --limit 1000 --json id -q length)
+          echo "state- made before $RELEASED_AT: $n deleted · cgstate-: $m deleted · failed: $f · old ones left: $left · state- kept (made after): $kept"
+          [ "$left" = "0" ] || { echo "not all old caches are gone — run this step again"; exit 1; }
+      - name: Resume the price job and run it once
+        if: inputs.step == 'resume'
+        run: |
+          gh workflow enable prices.yml -R "$REPO"
+          gh workflow run prices.yml -R "$REPO" --ref main
+          echo "prices.yml enabled and started"

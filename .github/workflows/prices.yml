@@ -134,6 +134,7 @@ jobs:
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
       # 🔔 the owner's Telegram alerts are sent by the bot: the job only asks the Worker (counts and kinds in the log)
       - name: Telegram alerts (sent by the bot)
+        if: ${{ !cancelled() }}   # (a failed step before it never skips the owner's alerts)
         continue-on-error: true
         run: node tools/snap-sync.mjs alerts
       # 🦎 PHASE 1 of the CoinGecko move — a SHADOW beside the live job, for a few days of comparing. It runs LAST, after the live

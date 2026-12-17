@@ -66,38 +66,66 @@ async function pushP(dir, { token, fetchFn = fetch, log = console.log } = {}) {
     return false;
   }
 }
-async function pull(dir, { token, fetchFn = fetch, log = console.log } = {}) {
-  let n = 0;
-  for (const f of SNAP_FILES) {
+let storeHook = null;
+async function pull(dir, { token, fetchFn = fetch, log = console.log, only = null, strict = false } = {}) {
+  let n = 0, bad = false;
+  for (const f of only ? SNAP_FILES.filter((x) => only.includes(x)) : SNAP_FILES) {
     const p = path.join(dir, "m", f);
-    if (fs.existsSync(p)) {
+    const first = !!storeHook && storeHook.names.includes(f);
+    if (fs.existsSync(p) && !first) {
       log(`pull ${f}: kept from the job's cache`);
       continue;
     }
     try {
       const r = await fetchFn(`${WORKER}/prices/m/${f}`, { headers: { authorization: "Bearer " + token } });
-      const text = r.ok ? await r.text() : "";
+      let text = r.ok ? await r.text() : "";
+      if (strict && !r.ok) {
+        let body = "";
+        try {
+          body = await r.text();
+        } catch (_) {
+        }
+        if (!(r.status === 404 && /"not yet"/.test(body))) {
+          bad = true;
+          log(`pull ${f}: ${r.status} — not the store's answer`);
+          continue;
+        }
+      }
+      if (text && first) {
+        const w = JSON.parse(text), c = fs.existsSync(p) ? (() => {
+          try {
+            return JSON.parse(fs.readFileSync(p, "utf8"));
+          } catch (_) {
+            return null;
+          }
+        })() : null;
+        if (!storeHook.better(f, w, c)) {
+          log(`pull ${f}: ${r.status} — not taken (${storeHook.why(f, w)})`);
+          continue;
+        }
+      }
       if (text) {
         JSON.parse(text);
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, text);
         n++;
       }
-      log(`pull ${f}: ${r.status}${text ? " " + text.length + " bytes" : ""}`);
+      log(`pull ${f}: ${r.status}${text ? " " + text.length + " bytes" : fs.existsSync(p) ? " (the cached copy stands in)" : ""}`);
     } catch (e) {
-      log(`pull ${f}: ${String(e && e.message).slice(0, 80)}`);
+      if (strict) bad = true;
+      log(`pull ${f}: ${String(e && e.message).slice(0, 80)}${fs.existsSync(p) ? " (the cached copy stands in)" : ""}`);
     }
   }
-  return n;
+  return bad ? -1 : n;
 }
-async function push(dir, { token, fetchFn = fetch, log = console.log, seen = null } = {}) {
+async function push(dir, { token, fetchFn = fetch, log = console.log, seen = null, only = null } = {}) {
   let all = true, kept = {};
   if (seen) try {
     kept = JSON.parse(fs.readFileSync(seen, "utf8")) || {};
   } catch (_) {
     kept = {};
   }
-  for (const f of SNAP_FILES) {
+  for (const f of only ? SNAP_FILES.filter((x) => only.includes(x)) : SNAP_FILES) {
     const p = path.join(dir, "m", f);
     if (!fs.existsSync(p)) {
       log(`push ${f}: no file`);
@@ -204,11 +232,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await pushShadow(dir, { token });
       process.exit(0);
     }
-    if (mode === "pull") {
-      await (group === "p" ? pullP : pull)(dir, { token });
-      process.exit(0);
+    const only = process.argv[5] ? process.argv[5].split(",") : null;
+    if (only && (!only.length || only.some((f) => !SNAP_FILES.includes(f)))) {
+      console.log("push: unknown file");
+      process.exit(2);
     }
-    if (mode === "push") process.exit(await (group === "p" ? pushP : push)(dir, { token, seen: process.env.SNAP_SEEN || null }) ? 0 : 1);
+    if (mode === "pull") {
+      const strict = process.argv[6] === "strict";
+      const n = await (group === "p" ? pullP : pull)(dir, { token, only, strict });
+      process.exit(strict && n < 0 ? 1 : 0);
+    }
+    if (mode === "push") process.exit(await (group === "p" ? pushP : push)(dir, { token, seen: process.env.SNAP_SEEN || null, only }) ? 0 : 1);
     console.log("usage: snap-sync.mjs pull|push <dir> [m|p] · snap-sync.mjs push-shadow <dir> · snap-sync.mjs alerts");
     process.exit(2);
   } catch (e) {

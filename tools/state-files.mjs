@@ -25,7 +25,7 @@ function keep(state, src, { read = (f) => {
 const skip = (src) => src === "cg" ? NOT_CG.map((f) => "--exclude=" + f) : [];
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2], src = process.env.MARKET_SRC === "cg" ? "cg" : "cmc";
-  if (mode === "keep") console.log(keep(process.env.STATE, src, { warn: (m) => console.error(m) }).join(" "));
+  if (mode === "keep") console.log(keep([process.env.STATE, process.env.STATE_EXTRA].filter(Boolean).join(" "), src, { warn: (m) => console.error(m) }).join(" "));
   else if (mode === "skip") console.log(skip(src).join(" "));
   else {
     console.error("usage: node tools/state-files.mjs keep|skip");

@@ -4,6 +4,7 @@ import vm from "node:vm";
 import * as SP from "./spot-sources.mjs";
 import * as CM from "./cmc-market.mjs";
 import * as ST from "./cmc-stables.mjs";
+import { CG_TOP_N } from "./cg-size.mjs";
 import { cgSettle, top500Alive } from "./cg-keep.mjs";
 import * as FG from "./cg-fng.mjs";
 const OUT = path.resolve(process.argv[2] || "out", "m");
@@ -146,7 +147,7 @@ async function main() {
   }
   if (cgRun && cgRun.rows.length >= 100) {
     all = cgRun.top;
-    big = cgRun.big.slice(0, 400);
+    big = cgRun.big.slice(0, CG_TOP_N - 100);
     snap.top = all;
     snap.parts.top = now;
     cgFresh.add("top");

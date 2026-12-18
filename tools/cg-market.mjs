@@ -1,3 +1,4 @@
+import { CG_TOP_N } from "./cg-size.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -30,7 +31,7 @@ function fundCats(cats, max = FUND_CAT_MAX) {
 const FUND_ALWAYS = /^(FIGR_HELOC)$/;
 const FUND_SYM = /^(BUIDL|USYC|USTB|USTBL|OUSG|JTRSY|JAAA|EUTBL|BENJI|FOBXX|TBILL|STBT|WTGXX|VBILL|ACRED|XEVT|FIGR_HELOC)$/;
 const FUND_NAME = /treasur(y|ies)|\bt-?bills?\b|money market|government securities|liquidity fund|\bclo\b|private credit|home equity|\bheloc\b|institutional digital/i;
-const PAGES = 4, PER = 250, BUDGET = 24, CAT_PAGES = 3, MAX_PAGES = 5, MIN_VISIBLE = 500, TOP_N = 150, TOP_VISIBLE = 100;
+const PAGES = 4, PER = 250, BUDGET = 24, CAT_PAGES = 3, MIN_VISIBLE = CG_TOP_N, MAX_PAGES = Math.max(5, Math.ceil(CG_TOP_N * 1.25 / PER)), TOP_N = 150, TOP_VISIBLE = 100;
 const H = 36e5;
 const DAY = 864e5;
 const p6 = (v) => +(+v).toPrecision(6);

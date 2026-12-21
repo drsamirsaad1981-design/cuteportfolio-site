@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
-const SNAP_FILES = ["market.json", "top500.json", "etf.json", "macro.json", "alt.json", "btcday.json", "rainbow.json", "tgsig.json", "tgpx.json"];
+const SNAP_FILES = ["market.json", "top500.json", "etf.json", "macro.json", "alt.json", "btcday.json", "rainbow.json"];
 const WORKER = process.env.SNAP_WORKER || "https://samsam-analysis.dr-samir-saad-1981.workers.dev";
 const AUD = "cute-portfolio-snap";
 const CG_MARK = /"src"\s*:\s*"(cg|CoinGecko)"/;

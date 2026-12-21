@@ -33,7 +33,7 @@ env:
   MARKET_SRC: ${{ vars.MARKET_SRC == 'cg' && 'cg' || 'cmc' }}
   # what is kept between runs: tools/state-files.mjs picks from it — with MARKET_SRC=cg NO CoinGecko row or number is kept
   # (CoinGecko's lists come back from the Worker each run; the CoinMarketCap path's memories and p/ are neither restored nor saved)
-  STATE: cg-daily-mark.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/tgsig.json out/m/tgpx.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
+  STATE: cg-daily-mark.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
 jobs:
   update:
     if: github.repository == 'drsamirsaad1981-design/cuteportfolio-site' && github.ref == 'refs/heads/main'

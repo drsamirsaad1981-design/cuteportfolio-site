@@ -33,7 +33,7 @@ env:
   MARKET_SRC: ${{ vars.MARKET_SRC == 'cg' && 'cg' || 'cmc' }}
   # what is kept between runs: tools/state-files.mjs picks from it — with MARKET_SRC=cg NO CoinGecko row or number is kept
   # (CoinGecko's lists come back from the Worker each run; the CoinMarketCap path's memories and p/ are neither restored nor saved)
-  STATE: cg-daily-mark.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
+  STATE: cg-daily-mark.json stables-chain-state.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
 jobs:
   update:
     if: github.repository == 'drsamirsaad1981-design/cuteportfolio-site' && github.ref == 'refs/heads/main'
@@ -97,11 +97,14 @@ jobs:
       - name: CoinGecko daily
         if: env.MARKET_SRC == 'cg'
         run: node tools/cg-daily.mjs out out-cgd 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+        timeout-minutes: 9
         env:
           CG_API_KEY: ${{ secrets.CG_API_KEY }}
           CG_DAILY_MARK: cg-daily-mark.json
-        continue-on-error: true
-        timeout-minutes: 9
+          # the stablecoins' own contracts (tools/stables-chain.mjs, PublicNode; TronGrid only as Tron's backup — its key optional)
+          CHAIN_STATE: stables-chain-state.json
+          TRONGRID_API_KEY: ${{ secrets.TRONGRID_API_KEY }}
       # the private files go to the Worker (file names, sizes and status codes only); the branch gets the public ones — by name
       - name: Save
         run: |

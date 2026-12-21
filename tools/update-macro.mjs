@@ -35,28 +35,61 @@ async function get(url, { post = null, tries = 2 } = {}) {
 const MVRV_FROM = "2011-01-01";
 const HALVINGS = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20"].map(dn);
 const HIST_FROM = "2012-01-01";
-function mvrvSummary(days, { price = null, via = null, nowMs = Date.now() } = {}) {
-  const ds = [...days.keys()].filter((d) => d >= dn(MVRV_FROM) && days.get(d) > 0).sort((a, b) => a - b);
-  if (ds.length < 30) return null;
-  const last = ds[ds.length - 1], now = days.get(last), back = (n) => {
-    for (let d = last - n; d > last - n - 4; d--) if (days.get(d) > 0) return r4(days.get(d));
-    return null;
-  };
+function cyclesOf(ds, get2) {
   const peaks = [], lows = [];
   for (let c = 0; c <= HALVINGS.length; c++) {
     const a = c ? HALVINGS[c - 1] : -Infinity, b = c < HALVINGS.length ? HALVINGS[c] : Infinity, in_ = ds.filter((d) => d >= a && d < b);
     if (!in_.length) continue;
-    const hi = in_.reduce((x, y) => days.get(y) > days.get(x) ? y : x), lo = in_.reduce((x, y) => days.get(y) < days.get(x) ? y : x);
-    peaks.push([+iso(hi).slice(0, 4), r4(days.get(hi)), iso(hi)]);
-    lows.push([+iso(lo).slice(0, 4), r4(days.get(lo)), iso(lo)]);
+    const hi = in_.reduce((x, y) => get2(y) > get2(x) ? y : x), lo = in_.reduce((x, y) => get2(y) < get2(x) ? y : x);
+    peaks.push([+iso(hi).slice(0, 4), r4(get2(hi)), iso(hi)]);
+    lows.push([+iso(lo).slice(0, 4), r4(get2(lo)), iso(lo)]);
   }
+  return { peaks, lows };
+}
+function histOver(ds, get2, now) {
+  const hs = ds.filter((d) => d >= dn(HIST_FROM)), hlo = hs.length ? hs.reduce((x, y) => get2(y) < get2(x) ? y : x) : null, hhi = hs.length ? hs.reduce((x, y) => get2(y) > get2(x) ? y : x) : null;
+  return hs.length > 365 ? { from: HIST_FROM, days: hs.length, under: +(hs.filter((d) => get2(d) < now).length / hs.length * 100).toFixed(1), lo: [r4(get2(hlo)), iso(hlo)], hi: [r4(get2(hhi)), iso(hhi)] } : null;
+}
+function mvrvSummary(days, { price = null, via = null, nowMs = Date.now() } = {}) {
+  const ds = [...days.keys()].filter((d) => d >= dn(MVRV_FROM) && days.get(d) > 0).sort((a, b) => a - b);
+  if (ds.length < 30) return null;
+  const get2 = (d) => days.get(d), last = ds[ds.length - 1], now = days.get(last), back = (n) => {
+    for (let d = last - n; d > last - n - 4; d--) if (days.get(d) > 0) return r4(days.get(d));
+    return null;
+  };
+  const { peaks, lows } = cyclesOf(ds, get2);
   const lastAt = (f) => {
     for (let i = ds.length - 1; i >= 0; i--) if (f(days.get(ds[i]))) return iso(ds[i]);
     return null;
   };
-  const hs = ds.filter((d) => d >= dn(HIST_FROM)), hlo = hs.length ? hs.reduce((x, y) => days.get(y) < days.get(x) ? y : x) : null, hhi = hs.length ? hs.reduce((x, y) => days.get(y) > days.get(x) ? y : x) : null;
-  const hist = hs.length > 365 ? { from: HIST_FROM, days: hs.length, under: +(hs.filter((d) => days.get(d) < now).length / hs.length * 100).toFixed(1), lo: [r4(days.get(hlo)), iso(hlo)], hi: [r4(days.get(hhi)), iso(hhi)] } : null;
+  const hist = histOver(ds, get2, now);
   return { v: 1, ...hist ? { hist } : {}, day: iso(last), now: r4(now), price: price > 0 ? Math.round(price) : null, realized: price > 0 ? Math.round(price / now) : null, wk: back(7), mo: back(30), peaks, lows, over35: lastAt((v) => v >= 3.5), over3: lastAt((v) => v >= 3), under1: lastAt((v) => v < 1), src: "Bitview", ...via ? { via } : {}, at: new Date(nowMs).toISOString() };
+}
+const ZCHECK_MAX = 0.05;
+const zOk = (v) => v != null && v !== "" && isFinite(+v) && Math.abs(+v) < 1e3;
+function mvrvZSummary(days, { nowMs = Date.now() } = {}) {
+  const ds = [...days.keys()].filter((d) => d >= dn(MVRV_FROM) && zOk(days.get(d))).sort((a, b) => a - b);
+  if (ds.length < 30) return null;
+  const get2 = (d) => days.get(d), last = ds[ds.length - 1], now = days.get(last), back = (n) => {
+    for (let d = last - n; d > last - n - 4; d--) if (zOk(days.get(d))) return r4(days.get(d));
+    return null;
+  };
+  const { peaks, lows } = cyclesOf(ds, get2), hist = histOver(ds, get2, now);
+  return { v: 1, ...hist ? { hist } : {}, day: iso(last), now: r4(now), wk: back(7), mo: back(30), peaks, lows, src: "Bitview", at: new Date(nowMs).toISOString() };
+}
+function zFromCaps(mc, rc, day) {
+  const ds = [...mc.keys()].filter((d) => d <= day && rc.has(d) && mc.get(d) > 0).sort((a, b) => a - b);
+  let n = 0, mean2 = 0, m2 = 0;
+  for (const d of ds) {
+    const x = mc.get(d);
+    n++;
+    const dl = x - mean2;
+    mean2 += dl / n;
+    m2 += dl * (x - mean2);
+  }
+  if (!ds.length || ds[ds.length - 1] !== day || n <= 365) return null;
+  const sd = Math.sqrt(m2 / n);
+  return sd > 0 ? (mc.get(day) - rc.get(day)) / sd : null;
 }
 async function bitview(fromDay) {
   const st = Math.max(0, fromDay - BV0), m = await get(`${BV}/api/series/mvrv/day1?start=${st}`);
@@ -74,6 +107,74 @@ async function bitview(fromDay) {
     });
   }
   return { days, px };
+}
+async function bvSeries(name, fromDay, ok = zOk) {
+  const st = Math.max(0, fromDay - BV0), j = await get(`${BV}/api/series/${name}/day1?start=${st}`);
+  if (!j || !Array.isArray(j.data)) return null;
+  const m = new Map(), d0 = BV0 + (+j.start || 0);
+  j.data.forEach((v, i) => {
+    if (ok(v)) m.set(d0 + i, +v);
+  });
+  return m;
+}
+function keptZ(kept, from) {
+  const days = new Map();
+  if (kept && kept.v === 1 && kept.start === MVRV_FROM && Array.isArray(kept.z)) kept.z.forEach((v, i) => {
+    if (zOk(v)) days.set(from + i, +v);
+  });
+  return days;
+}
+const Z_REASK = 3, Z_BUDGET_MS = 45e3;
+async function zPart(kept0, from, want, deadline = Infinity) {
+  const days = new Map(kept0);
+  let zm = days.size ? Math.max(...days.keys()) : null;
+  const a = await bvSeries("mvrv_z", zm == null ? from : zm - (Z_REASK - 1));
+  if (!a) {
+    log("mvrv z: Bitview did not answer");
+    return { days, zm, changed: false };
+  }
+  const got = [...a.keys()].filter((d) => d >= from && d <= want), top = got.length ? Math.max(...got) : null;
+  let n = 0, rev = 0;
+  for (const d of got) {
+    const v = a.get(d);
+    if (d === top && v === 0) {
+      log("mvrv z: newest day", iso(d), "is an exact 0 — not computed yet, asked again next run");
+      continue;
+    }
+    if (!days.has(d)) {
+      days.set(d, v);
+      n++;
+    } else if (r4(days.get(d)) !== r4(v)) {
+      log("mvrv z: Bitview revised", iso(d), r4(days.get(d)), "→", r4(v));
+      days.set(d, v);
+      rev++;
+    }
+  }
+  if (!n && !rev) {
+    log("mvrv z: Bitview has no new day yet (last", zm == null ? "—" : iso(zm), ")");
+    return { days, zm, changed: false };
+  }
+  const was = zm;
+  zm = Math.max(...days.keys());
+  log("mvrv z: Bitview", n, "new day(s),", rev, "revised → to", iso(zm), "·", r4(days.get(zm)));
+  if (zm !== was) {
+    if (Date.now() < deadline) await zCheck(zm, days.get(zm), deadline);
+    else log("mvrv z: check skipped — out of time");
+  }
+  return { days, zm, changed: true };
+}
+async function zCheck(day, theirs, deadline = Infinity) {
+  const cap = (v) => v != null && v !== "" && +v > 0 && isFinite(+v), mc = await bvSeries("market_cap", 0, cap), rc = mc && Date.now() < deadline ? await bvSeries("realized_cap", 0, cap) : null, ours = mc && rc ? zFromCaps(mc, rc, day) : null;
+  if (ours == null) {
+    log("mvrv z: check — no own value for", iso(day), "(market_cap / realized_cap missing)");
+    return null;
+  }
+  const gap = Math.abs(ours - theirs);
+  if (gap > ZCHECK_MAX) {
+    log("⚠️ WARNING mvrv z: Bitview", r4(theirs), "but our own computation", r4(ours), "on", iso(day), "— a gap of", r4(gap));
+    console.log(`::warning::MVRV Z-Score: Bitview ${r4(theirs)} against our own ${r4(ours)} on ${iso(day)}`);
+  } else log("mvrv z: check — our own", r4(ours), "(a gap of", r4(gap) + ")");
+  return { ours, gap };
 }
 async function mvrvPart(OUT, old, nowMs) {
   const F = path.join(OUT, "mvrv.json"), kept = readJson(F), from = dn(MVRV_FROM), want = Math.floor(nowMs / DAY) - 1, days = new Map();
@@ -98,13 +199,27 @@ async function mvrvPart(OUT, old, nowMs) {
     } else log("mvrv: Bitview did not answer");
   }
   if (cm == null) return old || null;
-  if (changed) {
-    const p = [];
+  const kz = keptZ(kept, from);
+  const write = (zd) => {
+    const p = [], z = [], zm = zd.size ? Math.max(...zd.keys()) : null;
     for (let d = from; d <= cm; d++) p.push(days.has(d) ? r4(days.get(d)) : null);
-    fs.writeFileSync(F, JSON.stringify({ v: 1, start: MVRV_FROM, src: "Bitview (Bitcoin Research Kit) · series mvrv/day1", cm: iso(cm), px, p }));
-  }
-  if (!changed && old && old.day >= iso(cm) && old.hist && old.src === "Bitview" && !old.via) return old;
-  return mvrvSummary(days, { price: px, nowMs }) || old || null;
+    if (zm != null) for (let d = from; d <= zm; d++) z.push(zd.has(d) ? r4(zd.get(d)) : null);
+    fs.writeFileSync(F, JSON.stringify({ v: 1, start: MVRV_FROM, src: "Bitview (Bitcoin Research Kit) · series mvrv/day1, mvrv_z/day1", cm: iso(cm), px, p, ...zm != null ? { z } : {} }));
+  };
+  if (changed) write(kz);
+  const budget = +process.env.MVRVZ_BUDGET_MS || Z_BUDGET_MS;
+  let timer;
+  const Z = await Promise.race([zPart(kz, from, want, Date.now() + budget).catch((e) => {
+    log("mvrv z: failed —", e && e.message);
+    return null;
+  }), new Promise((r) => {
+    timer = setTimeout(() => r(null), budget);
+  })]).finally(() => clearTimeout(timer)) || (log("mvrv z: no answer within its budget (or failed) — the last Z stays"), { days: kz, changed: false });
+  if (Z.changed) write(Z.days);
+  const zs = Z.changed || !(old && old.z && old.z.hist) ? mvrvZSummary(Z.days, { nowMs }) || old && old.z || null : old.z;
+  const withZ = (m) => m && zs ? { ...m, z: zs } : m;
+  if (!changed && old && old.day >= iso(cm) && old.hist && old.src === "Bitview" && !old.via) return withZ(old);
+  return withZ(mvrvSummary(days, { price: px, nowMs }) || old || null);
 }
 const DXY_W = Object.freeze({ EUR: 0.576, JPY: 0.136, GBP: 0.119, CAD: 0.091, SEK: 0.042, CHF: 0.036 });
 const dxyFormula = (r) => r && Object.keys(DXY_W).every((k) => r[k] > 0) ? 50.14348112 * Object.entries(DXY_W).reduce((a, [k, w]) => a * Math.pow(r[k], w), 1) : null;
@@ -228,6 +343,9 @@ export {
   FAR_VENUES,
   HIST_FROM,
   MVRV_FROM,
+  ZCHECK_MAX,
+  Z_BUDGET_MS,
+  Z_REASK,
   dxyFormula,
   dxyFrom,
   dxyPart,
@@ -235,5 +353,8 @@ export {
   fundingPart,
   main,
   mvrvPart,
-  mvrvSummary
+  mvrvSummary,
+  mvrvZSummary,
+  zCheck,
+  zFromCaps
 };

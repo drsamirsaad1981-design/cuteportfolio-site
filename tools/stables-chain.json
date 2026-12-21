@@ -1,0 +1,93 @@
+{
+  "v": 2,
+  "about": "The biggest USD stablecoins read from their own contracts on their NATIVE issuance chains (never a bridged copy), less the issuer's own treasury holdings that are not in circulation. Kept by hand: every entry names where the address is published and when it was checked. An address that could not be checked against the issuer's own page or a block explorer's label is left out (see 'left'). A coin may carry 'band' (the drift guard's allowance, a fraction; default and ceiling 0.05). A coin reaches the card only when it is named in CHAIN_COINS (tools/stables-chain.mjs) AND STABLES_CHAIN is on.",
+  "coins": [
+    {
+      "sym": "USDT",
+      "cg": "tether",
+      "parts": [
+        { "chain": "ethereum", "token": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "dec": 6, "source": "https://tether.to/en/supported-protocols/", "checked": "2026-12-21",
+          "less": [
+            { "addr": "0x5754284f345afc66a98fbB0a0Afe71e0F007B949", "label": "Tether: Treasury (authorised but not issued)", "source": "https://etherscan.io/address/0x5754284f345afc66a98fbb0a0afe71e0f007b949", "official": false, "note": "block explorer label only — the issuer's transparency page gives the amounts, not the address", "checked": "2026-12-21" }
+          ] },
+        { "chain": "tron", "token": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "dec": 6, "source": "https://tether.to/en/supported-protocols/", "checked": "2026-12-21", "less": [] },
+        { "chain": "solana", "token": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "dec": 6, "source": "https://tether.to/en/supported-protocols/", "checked": "2026-12-21", "less": [] },
+        { "chain": "avalanche", "token": "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7", "dec": 6, "source": "https://tether.to/en/supported-protocols/", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "tron: the issuer's treasury wallet (authorised but not issued) — no issuer page or explorer label could be checked; left out, the drift guard covers it",
+        "ton, aptos, kaia, celo, near, kava, polkadot, tezos, liquid: native too, not read (no PublicNode endpoint used here) — about 1-2% of the supply",
+        "bnb smart chain, arbitrum, polygon and other USDT0 copies: bridged, never counted"
+      ]
+    },
+    {
+      "sym": "USDC",
+      "cg": "usd-coin",
+      "parts": [
+        { "chain": "ethereum", "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "solana", "token": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "base", "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "arbitrum", "token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "polygon", "token": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "avalanche", "token": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "optimism", "token": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "linea", "token": "0x176211869cA2b568f2A7D4EE941E073a821EE1ff", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "unichain", "token": "0x078D782b760474a361dDA0AF3839290b0EF57AD6", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] },
+        { "chain": "sonic", "token": "0x29219dd400f2Bf60E5a23d13Be72B486D4038894", "dec": 6, "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "the issuer keeps no unissued supply on chain: nothing to subtract",
+        "about 30 more native chains on the issuer's list (sui, aptos, stellar, noble, hyperevm, world chain, zksync, sei, ...) are not read — no PublicNode endpoint used here",
+        "bnb smart chain and tron: not issued natively by the issuer (not on its list)"
+      ]
+    },
+    {
+      "sym": "DAI",
+      "cg": "dai",
+      "parts": [
+        { "chain": "ethereum", "token": "0x6B175474E89094C44Da98b954EedeAC495271d0F", "dec": 18, "source": "https://chainlog.skyeco.com/api/mainnet/active.json", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "issued on Ethereum only; every other chain's DAI is bridged (its backing is locked on Ethereum and counted there)",
+        "the DAI-USDS converter (DAI_USDS 0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A) burns one token and mints the other — no balance to subtract"
+      ]
+    },
+    {
+      "sym": "USDS",
+      "cg": "usds",
+      "parts": [
+        { "chain": "ethereum", "token": "0xdC035D45d973E3EC169d2276DDab16f1e407384F", "dec": 18, "source": "https://chainlog.skyeco.com/api/mainnet/active.json", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "issued on Ethereum only; USDS on base, arbitrum, optimism, unichain, solana is bridged — its backing sits in the escrows on Ethereum (BASE_ESCROW, ARBITRUM_ESCROW, OPTIMISM_ESCROW, UNICHAIN_ESCROW, USDS_OFT in the chainlog) and is counted ONCE there",
+        "sUSDS / stUSDS hold no USDS balance of their own beyond what users deposited (still in circulation): nothing subtracted"
+      ]
+    },
+    {
+      "sym": "PYUSD",
+      "cg": "paypal-usd",
+      "parts": [
+        { "chain": "ethereum", "token": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8", "dec": 6, "source": "https://docs.paxos.com/stablecoin/pyusd/mainnet", "checked": "2026-12-21", "less": [] },
+        { "chain": "solana", "token": "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", "dec": 6, "source": "https://docs.paxos.com/stablecoin/pyusd/mainnet", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "arbitrum (0x46850aD61C2B7d64d08c9C754F45254596696984, on the issuer's own list, same page): NOT read until confirmed native (burn-and-mint) — the issuer's page does not say whether it is minted there or locked on Ethereum, and a locked copy would be counted twice",
+        "stellar and other chains: not read",
+        "no treasury address published by the issuer: nothing subtracted"
+      ]
+    },
+    {
+      "sym": "USD1",
+      "cg": "usd1-wlfi",
+      "parts": [
+        { "chain": "ethereum", "token": "0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d", "dec": 18, "source": "https://etherscan.io/token/0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d", "official": false, "note": "explorer token page linking the issuer's site; the same address on the Chainlink CCIP directory (burn-and-mint pools)", "checked": "2026-12-21", "less": [] },
+        { "chain": "bsc", "token": "0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d", "dec": 18, "source": "https://docs.chain.link/ccip/directory/mainnet/token/USD1", "official": false, "note": "the issuer's site publishes no address; this directory shows it abbreviated (0x8d0...B0d, BurnMint)", "checked": "2026-12-21", "less": [] },
+        { "chain": "solana", "token": "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", "dec": 6, "source": "https://docs.chain.link/ccip/directory/mainnet/token/USD1", "official": false, "note": "shown abbreviated there (USD1t...muB, BurnMint)", "checked": "2026-12-21", "less": [] }
+      ],
+      "left": [
+        "tron, aptos and the smaller chains: not read (tron's address could not be checked)",
+        "no treasury address published by the issuer: nothing subtracted"
+      ]
+    }
+  ]
+}

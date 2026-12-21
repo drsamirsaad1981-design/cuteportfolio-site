@@ -135,13 +135,15 @@ const NOT_USD = /\b(eur|euro|gbp|pound|chf|franc|jpy|yen|aud|cad|sgd|try|lira|br
 function usdPegs(list) {
   return (Array.isArray(list) ? list : []).filter((c) => c && c.id && !NOT_USD.test(String(c.symbol || "")) && !NOT_USD.test(String(c.name || "")) && +c.circulating_supply > 0).map((c) => ({ id: String(c.id), sym: String(c.symbol || "").toUpperCase().slice(0, 12), name: String(c.name || c.symbol || "").slice(0, 40), circ: Math.round(+c.circulating_supply), price: +c.current_price > 0 ? +(+c.current_price).toFixed(4) : null, mcap: +c.market_cap || 0 })).sort((a, b) => b.circ - a.circ);
 }
-function stablesFromCg({ list, charts, today, nowMs }) {
+function stablesFromCg({ list, charts, today, nowMs, own = null, chain = null }) {
   if (!Array.isArray(list) || !list.length) return null;
   const day0 = iso(today), endP = (x, d) => {
     const ch = charts[x.id];
     return ch && ch.p ? ch.p[d + 1] : void 0;
   };
   const supply = (x, d) => {
+    const o = own && own[x.id];
+    if (o && +o[d] > 0) return +o[d];
     const ch = charts[x.id];
     if (!ch) return void 0;
     const c = ch.c && ch.c[d + 1], p = ch.p && ch.p[d + 1];
@@ -175,13 +177,13 @@ function stablesFromCg({ list, charts, today, nowMs }) {
   };
   const tot = [];
   for (let k = 30; k >= 0; k--) tot.push(dayTotal(today - k));
-  const y1 = dayTotal(today - 365);
+  const y1 = own && Object.values(own).some((o) => !(+o[today - 365] > 0)) ? null : dayTotal(today - 365);
   const m30 = (x) => {
     const v = sane(supply(x, today - 30), x);
     return v > 0 ? Math.round(v) : null;
   };
   const top = kept.slice(0, 8).map((x) => ({ sym: x.sym, name: x.name, circ: x.circ, m30: m30(x), price: x.price }));
-  return { v: 1, day: day0, total: tot[30], tot, y1, top, n: kept.length, out: { n: gone.length, sum: gone.reduce((a, x) => a + x.circ, 0), min: PEG_MIN, max: PEG_MAX }, low, src: "CoinGecko", at: new Date(nowMs).toISOString(), fetchedAt: nowMs };
+  return { v: 1, day: day0, total: tot[30], tot, y1, top, n: kept.length, out: { n: gone.length, sum: gone.reduce((a, x) => a + x.circ, 0), min: PEG_MIN, max: PEG_MAX }, low, ...chain ? { chain } : {}, src: "CoinGecko", at: new Date(nowMs).toISOString(), fetchedAt: nowMs };
 }
 const HOLD_H = 6;
 const H = 36e5;
@@ -311,7 +313,7 @@ async function each(items, n, fn) {
 const CHART = (id, days) => `/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}&interval=daily`;
 const HOURLY = (id, days) => `/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}`;
 async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = {}, nowMs = Date.now(), log = () => {
-}, left = () => Infinity }) {
+}, left = () => Infinity, chain = null }) {
   const out = { files: {}, ok: {}, today: null, waited: false, noLists: false, short: [] };
   const want = new Set(todo), d0 = Math.floor(nowMs / DAY);
   const fresh = market && Array.isArray(market.top) && market.top.length >= 100 && market.top[0] && market.top[0].src === "cg" && nowMs - (Date.parse(market.parts && market.parts.top || market.updated) || 0) < 90 * 6e4;
@@ -441,7 +443,14 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
       await each(list, CONC, async (x) => {
         sc[x.id] = chartOf(await get(CHART(x.id, STABLE_DAYS)));
       });
-      const s = stablesFromCg({ list, charts: sc, today: d0, nowMs });
+      let cx = null;
+      if (chain) try {
+        cx = await chain(list, nowMs);
+        if (cx && cx.file) out.files["stables-chain.json"] = cx.file;
+      } catch (e) {
+        log("cg daily: the on-chain reading", String(e && e.message).slice(0, 80));
+      }
+      const s = cx && cx.mixed ? stablesFromCg({ list: cx.mixed.list, charts: sc, today: d0, nowMs, own: cx.mixed.own, chain: cx.mixed.chain }) : stablesFromCg({ list, charts: sc, today: d0, nowMs });
       out.ok.stables = !!(s && s.total && s.n >= 10);
       if (out.ok.stables) out.files["cg-stables.json"] = s;
       log("cg daily: stablecoins", s ? s.n + " coins · " + s.tot.filter((v) => v != null).length + " of 31 days · a year ago " + (s.y1 ? "yes" : "—") + " · left out " + s.out.n : "none");
@@ -459,10 +468,21 @@ const readJson = (f) => {
     return null;
   }
 };
-async function run({ liveDir = "out", outDir = "out-cgd", markFile = process.env.CG_DAILY_MARK || "cg-daily-mark.json", key = process.env.CG_API_KEY || "", nowMs = Date.now(), fetchFn = fetch, sleep, push = null, log = console.log, root = ROOT, budget = DAILY_BUDGET, deadline = DAILY_DEADLINE } = {}) {
+async function run({ liveDir = "out", outDir = "out-cgd", markFile = process.env.CG_DAILY_MARK || "cg-daily-mark.json", key = process.env.CG_API_KEY || "", nowMs = Date.now(), fetchFn = fetch, sleep, push = null, log = console.log, root = ROOT, budget = DAILY_BUDGET, deadline = DAILY_DEADLINE, chain = null } = {}) {
   const live = path.resolve(liveDir), out = path.resolve(outDir);
   if (out === live || out.startsWith(live + path.sep)) throw new Error("the daily folder must be outside the live snapshot");
   const P = plan(readJson(markFile), nowMs);
+  if (chain && typeof chain.pre === "function") {
+    const all = !!(P.due && key && P.todo.includes("stables")), need = typeof chain.need === "function" ? chain.need(nowMs) : [];
+    if (all || need.length) {
+      const mk = readJson(path.join(live, "m", "market.json")), rows = mk && Array.isArray(mk.top) && mk.top[0] && mk.top[0].src === "cg" && nowMs - (Date.parse(mk.parts && mk.parts.top || mk.updated) || 0) < 90 * 6e4 ? mk.top : null;
+      try {
+        await chain.pre(nowMs, { rows, all });
+      } catch (e) {
+        log("cg daily: the on-chain reading", String(e && e.message).slice(0, 80));
+      }
+    }
+  }
   if (!P.due) {
     log("cg daily:", P.why || "nothing to do");
     return { ran: false, plan: P };
@@ -480,7 +500,7 @@ async function run({ liveDir = "out", outDir = "out-cgd", markFile = process.env
     log("cg daily: the app's market rules could not be read —", String(e && e.message).slice(0, 80));
   }
   log("cg daily: round", P.round, "— parts to do —", P.todo.join(", "));
-  const r = await dailyStep({ get, market: readJson(path.join(live, "m", "market.json")), top500: readJson(path.join(live, "m", "top500.json")), todo: P.todo, M, coins: appCoins(root), nowMs, log, left: () => Math.max(0, api.budget - api.calls) });
+  const r = await dailyStep({ get, market: readJson(path.join(live, "m", "market.json")), top500: readJson(path.join(live, "m", "top500.json")), todo: P.todo, M, coins: appCoins(root), nowMs, log, left: () => Math.max(0, api.budget - api.calls), chain: chain && typeof chain.step === "function" ? chain.step : chain });
   fs.writeFileSync(markFile, JSON.stringify({ ...P.mark, calls: (+P.mark.calls || 0) + (api.calls || 0) }));
   fs.mkdirSync(out, { recursive: true });
   for (const [f, j] of Object.entries(r.files)) fs.writeFileSync(path.join(out, f), JSON.stringify(j));
@@ -509,7 +529,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.log("cg daily:", String(e && e.message).slice(0, 80));
       return null;
     });
-    await run({ liveDir, outDir, push: token ? (dir, files) => S.pushDaily(dir, files, { token }) : null });
+    const C = await import("./stables-chain.mjs");
+    const chain = C.chainJob({ stateFile: process.env.CHAIN_STATE || "stables-chain-state.json", log: console.log });
+    await run({ liveDir, outDir, push: token ? (dir, files) => S.pushDaily(dir, files, { token }) : null, chain });
   } catch (e) {
     console.log("cg daily:", String(e && e.message).slice(0, 120));
   }

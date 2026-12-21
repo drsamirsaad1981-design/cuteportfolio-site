@@ -176,10 +176,11 @@ async function pushShadow(dir, { token, fetchFn = fetch, log = console.log } = {
   return n;
 }
 const DAILY = ["cg-alt.json", "cg-season.json", "cg-stables.json", "cg-stocks.json", "cg-close.json"];
+const CHAIN_FILE = "stables-chain.json";
 async function pushDaily(dir, files = DAILY, { token, fetchFn = fetch, log = console.log } = {}) {
   const sent = {};
   for (const f of files) {
-    if (!DAILY.includes(f)) {
+    if (!DAILY.includes(f) && f !== CHAIN_FILE) {
       log(`push ${f}: not a daily file`);
       continue;
     }
@@ -252,6 +253,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 }
 export {
   CG_MARK,
+  CHAIN_FILE,
   DAILY,
   SHADOW,
   SNAP_FILES,

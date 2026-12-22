@@ -95,7 +95,7 @@ async function main() {
   const now = snap.updated;
   try {
     const rb = JSON.parse(fs.readFileSync(path.join(OUT, "rainbow.json"), "utf8"));
-    if (rb && rb.v === 1 && rb.fit && Array.isArray(rb.closes)) snap.rainbow = { v: 1, fit: rb.fit, closes: rb.closes, held: rb.held || null, peaks: rb.peaks || [], ...rb.w200 ? { w200: { ma: rb.w200.ma, day: rb.w200.day, under: { days: rb.w200.under.days, pct: rb.w200.under.pct, last: rb.w200.under.last } } } : {}, ...rb.pi ? { pi: rb.pi } : {} };
+    if (rb && rb.v === 1 && rb.fit && Array.isArray(rb.closes)) snap.rainbow = { v: 1, fit: rb.fit, closes: rb.closes, held: rb.held || null, peaks: rb.peaks || [], ...rb.w200 ? { w200: { ma: rb.w200.ma, day: rb.w200.day, under: { days: rb.w200.under.days, pct: rb.w200.under.pct, last: rb.w200.under.last } } } : {}, ...rb.pi ? { pi: rb.pi } : {}, ...rb.cl ? { cl: rb.cl } : {} };
   } catch (_) {
   }
   if (!snap.rainbow && old.rainbow) snap.rainbow = old.rainbow;

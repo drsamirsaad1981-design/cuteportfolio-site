@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as C from "../samsam-core.js";
+import { bvFinal, bvUrl, bvLastFinal, recordRevisions, extendCloses, releasedCount } from "./bv-closes.mjs";
 const DAY = 864e5, FROM = C.rainbowDay(C.RAINBOW_FROM), CUT = C.rainbowDay("2017-08-17");
 const REF = { a: -16.2511, b: 5.6129, n: 5930, to: "2026-11-11" };
 const TOP_YEARS = [2011, 2013, 2017, 2021, 2025];
@@ -8,12 +9,13 @@ const HALVINGS = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20"].map(C.
 const GEN = 3;
 const HIST_FROM = C.rainbowDay("2012-01-01");
 const r6 = (v) => +(+v).toPrecision(6), log = (...a) => console.log((new Date()).toISOString().slice(11, 19), "[rainbow]", ...a);
-const BN = process.env.BN_API || "https://data-api.binance.vision/api/v3";
-const BV = process.env.BV_API || "https://bitview.space", BV0 = C.rainbowDay("2009-01-01");
-const SRC = "Bitview daily price until 2017-08-16, Binance BTCUSDT daily close (UTC) after";
-const EARLY = "bitview";
+const BV = process.env.BV_API || "https://bitview.space";
+const SRC = "Bitview daily price (bitview.space, CC BY 4.0)";
+const SRC_MIXED = "Bitview daily price until 2017-08-16, Binance BTCUSDT daily close (UTC) until the switch to Bitview, Bitview after";
+const EARLY = "bitview", LATE = "bitview";
+const SWITCH_FAR = 0.02, SWITCH_FAR_SHARE = 0.01, SWITCH_MEDIAN = 5e-3;
 const fitDay = (d) => d - (d + 4) % 7;
-function build(series, old, nowMs = Date.now()) {
+function build(series, old, nowMs = Date.now(), cl = null) {
   const days = [...series.keys()].filter((d) => d >= FROM && series.get(d) > 0).sort((x, y) => x - y);
   if (days.length < 2e3) return null;
   const last = days[days.length - 1], to = fitDay(last), rows = days.map((d) => [d, series.get(d)]);
@@ -84,14 +86,16 @@ function build(series, old, nowMs = Date.now()) {
     return { day: C.rainbowIso(end[0]), ratio: +end[1].toFixed(2), d111: r6(end[2]), d350x2: r6(end[3]), peaks: pk, crosses, hist };
   })();
   const weekly = rows.filter(([d]) => (d + 4) % 7 === 0 || d === last).map(([d, p]) => [d, r6(p)]);
-  return { v: 1, gen: GEN, updated: new Date(nowMs).toISOString(), src: SRC, fit, closes: rows.slice(-14).map(([d, p]) => [C.rainbowIso(d), r6(p)]), held: { band: held.band, since: C.rainbowIso(days[held.i]) }, moves: { y1: moves.filter((m) => C.rainbowDay(m[0]) > last - 365).length, last: moves.slice(-6) }, years: [...years.values()], peaks, w200, pi, tops: TOP_YEARS.filter((y) => top.has(y)).map((y) => {
+  return { v: 1, gen: GEN, updated: new Date(nowMs).toISOString(), src: cl && cl.src !== "bitview" ? SRC_MIXED : SRC, fit, closes: rows.slice(-14).map(([d, p]) => [C.rainbowIso(d), r6(p)]), held: { band: held.band, since: C.rainbowIso(days[held.i]) }, moves: { y1: moves.filter((m) => C.rainbowDay(m[0]) > last - 365).length, last: moves.slice(-6) }, years: [...years.values()], peaks, w200, pi, tops: TOP_YEARS.filter((y) => top.has(y)).map((y) => {
     const t = top.get(y);
     return [t[0], t[1], r6(t[2]), t[3]];
-  }), weekly };
+  }), weekly, ...cl ? { cl } : {} };
 }
-function matchesPublished(series) {
+const REF_BV = { a: 0.01, b: 3e-3 };
+function matchesPublished(series, bvLate = false) {
   const f = C.rainbowFit([...series], FROM, C.rainbowDay(REF.to));
-  return { ok: !!f && Math.abs(f.b - REF.b) < 5e-4 && Math.abs(f.a - REF.a) < 2e-3 && f.n === REF.n, f };
+  const ta = bvLate ? REF_BV.a : 2e-3, tb = bvLate ? REF_BV.b : 5e-4;
+  return { ok: !!f && Math.abs(f.b - REF.b) < tb && Math.abs(f.a - REF.a) < ta && f.n === REF.n, f };
 }
 async function get(url, extra) {
   for (let i = 0; i < 3; i++) {
@@ -106,31 +110,27 @@ async function get(url, extra) {
   }
   throw new Error("no answer");
 }
-async function bvDays(from, to, nowMs) {
-  const out = new Map(), j = await get(`${BV}/api/series/price/day1?start=${Math.max(0, from - BV0)}`);
-  if (!j || !Array.isArray(j.data)) throw new Error("Bitview: no data");
-  const d0 = BV0 + (+j.start || 0), open = Math.floor(nowMs / DAY);
-  j.data.forEach((v, i) => {
-    const d = d0 + i, c = +(typeof v === "number" ? v : Array.isArray(v) ? v[3] : v && (v.close ?? v.c));
-    if (c > 0 && d >= from && d <= to && d < open) out.set(d, c);
-  });
+async function bvDays(from, nowMs) {
+  const out = bvFinal(await get(bvUrl(BV, from)), nowMs);
+  if (!out) throw new Error("Bitview: no data");
+  for (const d of [...out.keys()]) if (d < from || !(out.get(d) > 0) && d < CUT) out.delete(d);
   return out;
 }
-const early = (nowMs) => bvDays(FROM, CUT - 1, nowMs);
-async function binance(from, nowMs) {
-  const out = new Map();
-  let t = from * DAY;
-  for (let i = 0; i < 8; i++) {
-    const k = await get(`${BN}/klines?symbol=BTCUSDT&interval=1d&startTime=${t}&limit=1000`);
-    if (!Array.isArray(k) || !k.length) break;
-    k.forEach((c) => {
-      if (c[6] < nowMs && +c[4] > 0) out.set(Math.floor(c[0] / DAY), +c[4]);
-    });
-    if (k.length < 1e3) break;
-    t = k[k.length - 1][0] + DAY;
+function switchCheck(kept, got, have) {
+  const gaps = [];
+  for (let d = CUT; d <= have; d++) {
+    const a = got.get(d), b = kept.get(d);
+    if (!(a > 0)) return { ok: false, why: "Bitview lacks " + C.rainbowIso(d) };
+    if (b > 0) gaps.push(Math.abs(a / b - 1));
   }
-  return out;
+  if (!gaps.length) return { ok: false, why: "nothing to compare" };
+  const far = gaps.filter((g) => g > SWITCH_FAR).length, med = gaps.slice().sort((x, y) => x - y)[gaps.length >> 1];
+  return { ok: far <= gaps.length * SWITCH_FAR_SHARE && med <= SWITCH_MEDIAN, why: `${far} of ${gaps.length} days over ${SWITCH_FAR * 100}% apart, median gap ${(med * 100).toFixed(3)}%`, far, n: gaps.length, med };
 }
+const clOf = (f, last) => {
+  const rel = Array.isArray(f.released) ? f.released : [];
+  return { src: f.late === LATE ? "bitview" : null, day: C.rainbowIso(last), held: f.held ? f.held.day : null, released: releasedCount(f), releasedDay: rel.length ? rel[rel.length - 1][0] : null };
+};
 const readJson = (f) => {
   try {
     return JSON.parse(fs.readFileSync(f, "utf8"));
@@ -141,79 +141,99 @@ const readJson = (f) => {
 async function main(dir, nowMs = Date.now()) {
   const OUT = path.resolve(dir, "m"), F_DAY = path.join(OUT, "btcday.json"), F_RB = path.join(OUT, "rainbow.json");
   fs.mkdirSync(OUT, { recursive: true });
-  const kept = readJson(F_DAY), old = readJson(F_RB), series = new Map(), want = Math.floor(nowMs / DAY) - 1;
-  if (kept && kept.v === 1 && kept.start === C.RAINBOW_FROM && Array.isArray(kept.p)) kept.p.forEach((p2, i) => {
-    if (p2 > 0) series.set(FROM + i, +p2);
+  const kept = readJson(F_DAY), old = readJson(F_RB), series = new Map(), want = bvLastFinal(nowMs);
+  const keptOk = kept && kept.v === 1 && kept.start === C.RAINBOW_FROM && Array.isArray(kept.p);
+  if (keptOk) kept.p.forEach((p, i) => {
+    if (p > 0) series.set(FROM + i, +p);
   });
-  let have = series.size ? Math.max(...series.keys()) : null, firstRun = false, refill = false;
+  let have = series.size ? Math.max(...series.keys()) : null, firstRun = false, refill = false, earlyNew = false, switched = false;
   const fresh = old && old.v === 1 && old.closes && old.closes.length && C.rainbowDay(old.closes[old.closes.length - 1][0]) === have;
-  const early0 = !kept || kept.early === EARLY;
-  if (have != null && have >= want && fresh && old.gen === GEN && early0) {
+  const early0 = !kept || kept.early === EARLY, late0 = !!kept && kept.late === LATE;
+  const clNow = keptOk && have != null ? clOf(kept, have) : null, clSame = old && JSON.stringify(old.cl || null) === JSON.stringify(clNow);
+  if (have != null && have >= want && fresh && old.gen === GEN && early0 && late0 && clSame && !kept.held) {
     log("up to date,", C.rainbowIso(have));
     return "same";
   }
-  if (have != null && have >= CUT && fresh && old.gen !== GEN) {
-    const R0 = build(series, old, nowMs);
+  if (have != null && have >= CUT && fresh && (old.gen !== GEN || !clSame) && late0) {
+    const R0 = build(series, old, nowMs, clNow);
     if (R0) {
       fs.writeFileSync(F_RB, JSON.stringify(R0));
       log("rewritten for make-up", GEN, "from the kept days (no request)");
-      if (have >= want) return "written";
+      if (have >= want && !kept.held) return "written";
     }
+  }
+  const whole = have == null || have < CUT - 1 || !early0 || !late0;
+  let got;
+  try {
+    got = await bvDays(whole ? FROM : Math.max(FROM, have - 29), nowMs);
+    log("Bitview days:", got.size);
+  } catch (e) {
+    if (have == null) throw e;
+    log("Bitview:", String(e && e.message).slice(0, 120), "— no new day this run (no other source stands in)");
+    return "same";
   }
   if (have == null || have < CUT - 1) {
-    const e = await early(nowMs);
-    if (e.size < 2400) throw new Error("Bitview: only " + e.size + " days before " + C.rainbowIso(CUT));
+    const e = [...got].filter(([d]) => d >= FROM && d < CUT);
+    if (e.length < 2400) throw new Error("Bitview: only " + e.length + " days before " + C.rainbowIso(CUT));
     series.clear();
-    for (const [d, p2] of e) series.set(d, p2);
+    for (const [d, p] of e) series.set(d, p);
     have = CUT - 1;
     firstRun = true;
-    log("early days (Bitview):", e.size);
-  } else if (kept && kept.early !== EARLY) {
-    try {
-      const e = await early(nowMs);
-      if (e.size < 2400) throw new Error("only " + e.size + " days");
-      const t = new Map([...series].filter(([d]) => d >= CUT));
-      for (const [d, p2] of e) t.set(d, p2);
-      const m = matchesPublished(t);
-      if (!m.ok) throw new Error(`they do not give the line (b ${m.f && m.f.b.toFixed(4)} vs ${REF.b}, a ${m.f && m.f.a.toFixed(4)} vs ${REF.a}, days ${m.f && m.f.n} vs ${REF.n})`);
-      series.clear();
-      for (const [d, p2] of [...t].sort((x, y) => x[0] - y[0])) series.set(d, p2);
-      refill = true;
-      log("early days refilled from Bitview:", e.size, "· the line: b", m.f.b.toFixed(4), "a", m.f.a.toFixed(4), "days", m.f.n);
-    } catch (err) {
-      log("early days from Bitview: not this run —", String(err && err.message).slice(0, 160), "(the file stays as it was)");
+    log("early days (Bitview):", e.length);
+  } else {
+    if (!early0) {
+      try {
+        const e = [...got].filter(([d]) => d >= FROM && d < CUT);
+        if (e.length < 2400) throw new Error("only " + e.length + " days");
+        const t = new Map([...series].filter(([d]) => d >= CUT));
+        for (const [d, p] of e) t.set(d, p);
+        const m = matchesPublished(t, late0);
+        if (!m.ok) throw new Error(`they do not give the line (b ${m.f && m.f.b.toFixed(4)} vs ${REF.b}, a ${m.f && m.f.a.toFixed(4)} vs ${REF.a}, days ${m.f && m.f.n} vs ${REF.n})`);
+        series.clear();
+        for (const [d, p] of [...t].sort((x2, y) => x2[0] - y[0])) series.set(d, p);
+        refill = true;
+        earlyNew = true;
+        log("early days refilled from Bitview:", e.length, "· the line: b", m.f.b.toFixed(4), "a", m.f.a.toFixed(4), "days", m.f.n);
+      } catch (err) {
+        log("early days from Bitview: not this run —", String(err && err.message).slice(0, 160), "(the file stays as it was)");
+      }
+    }
+    if (!late0) {
+      const ck = switchCheck(series, got, have);
+      if (ck.ok) {
+        for (let d = CUT; d <= have; d++) series.set(d, got.get(d));
+        switched = true;
+        refill = true;
+        log("late days now Bitview's:", have - CUT + 1, "·", ck.why);
+      } else log("late days from Bitview: not this run —", ck.why, "(the kept days stay; tried again next run)");
     }
   }
-  let late;
-  try {
-    late = await binance(have + 1, nowMs);
-    log("Binance closes:", late.size);
-  } catch (e) {
-    log("Binance:", e.message, "→ Bitview");
-    late = await bvDays(have + 1, Math.floor(nowMs / DAY) - 1, nowMs);
-    log("Bitview prices:", late.size);
-  }
-  let added = 0;
-  for (const [d, p2] of late) if (d > have && d <= want) {
-    series.set(d, p2);
-    added++;
-  }
-  if (!added && !firstRun && !refill && old && old.v === 1) {
+  const last0 = Math.max(...series.keys()), p0 = [];
+  for (let d = FROM; d <= last0; d++) p0.push(series.has(d) ? series.get(d) : null);
+  const base = keptOk && !firstRun ? kept : {}, fileOld = { ...base, v: 1, start: C.RAINBOW_FROM, p: p0 };
+  const file = { ...fileOld, p: p0.slice(), src: switched || firstRun || late0 ? SRC : SRC_MIXED, early: earlyNew || firstRun || early0 ? EARLY : kept.early, ...switched || firstRun || late0 ? { late: LATE } : {} };
+  if (!(switched || firstRun || late0)) delete file.late;
+  const revised = switched || firstRun || refill || !late0 ? [] : recordRevisions(fileOld, file, got, Math.floor(nowMs / DAY));
+  const x = extendCloses(file, new Map([...got].filter(([d]) => d <= want)), { guard: !firstRun, nowMs, seenDay: Math.floor(nowMs / DAY), nReleased: releasedCount(kept) });
+  if (revised.length) log("kept closes revised by Bitview since:", revised.length, "(recorded in the file; the kept values stay)");
+  if (x.held) log("a new close is held back (over 25% in a day, or not above 0) — no new day until Bitview corrects it, or it is released after 24 h unchanged with a plausible next day");
+  if (x.released) log("a held close was released: unchanged for 24 h and the next day plausible (listed in the file)");
+  for (let i = 0; i < file.p.length; i++) if (file.p[i] > 0) series.set(FROM + i, file.p[i]);
+  const last = FROM + file.p.length - 1;
+  for (let d = Math.max(CUT, (have == null ? CUT : have) + 1); d <= last; d++) if (!series.has(d)) throw new Error("a day is missing: " + C.rainbowIso(d));
+  const fileChanged = !keptOk || JSON.stringify(file) !== JSON.stringify(kept);
+  if (!x.added && !firstRun && !refill && old && old.v === 1 && !fileChanged) {
     log("no new close yet (last", C.rainbowIso(have) + ")");
     return old.gen === GEN ? "same" : "written";
   }
-  const last = Math.max(...series.keys());
-  for (let d = Math.max(CUT, have + 1); d <= last; d++) if (!series.has(d)) throw new Error("a day is missing: " + C.rainbowIso(d));
   if (firstRun && last >= C.rainbowDay(REF.to)) {
-    const m = matchesPublished(series);
+    const m = matchesPublished(series, true);
     if (!m.ok) throw new Error(`these prices do not give the published line (b ${m.f && m.f.b.toFixed(4)} vs ${REF.b}, a ${m.f && m.f.a.toFixed(4)} vs ${REF.a}, days ${m.f && m.f.n} vs ${REF.n}) — nothing written`);
     log("checked against the published fit: b", m.f.b.toFixed(4), "a", m.f.a.toFixed(4), "days", m.f.n);
   }
-  const R = build(series, refill ? null : old, nowMs);
+  const R = build(series, refill ? null : old, nowMs, clOf(file, last));
   if (!R) throw new Error("not enough days: " + series.size);
-  const p = [];
-  for (let d = FROM; d <= last; d++) p.push(series.has(d) ? series.get(d) : null);
-  fs.writeFileSync(F_DAY, JSON.stringify({ v: 1, start: C.RAINBOW_FROM, src: R.src, early: EARLY, p }));
+  fs.writeFileSync(F_DAY, JSON.stringify(file));
   fs.writeFileSync(F_RB, JSON.stringify(R));
   const now = C.rainbowRead(R, nowMs);
   log("fit to", R.fit.to, "b", R.fit.b.toFixed(4), "a", R.fit.a.toFixed(4), "days", R.fit.n, "· close", R.closes[R.closes.length - 1].join(" "), "· band", R.held.band, "since", R.held.since, now && now.pending ? "(last close in " + now.pending + ")" : "", "· moves in a year", R.moves.y1, "· 200-week average", R.w200 && R.w200.ma, R.w200 && "(under it on " + R.w200.under.days + " days)", "· Pi Cycle", R.pi && R.pi.ratio + "%");
@@ -227,10 +247,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
 }
 export {
   EARLY,
+  LATE,
   REF,
+  REF_BV,
   SRC,
+  SRC_MIXED,
+  SWITCH_FAR,
+  SWITCH_FAR_SHARE,
+  SWITCH_MEDIAN,
   build,
   fitDay,
   main,
-  matchesPublished
+  matchesPublished,
+  switchCheck
 };

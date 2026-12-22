@@ -7,13 +7,13 @@ import { CG_TOP_N } from "./cg-size.mjs";
 const DAILY_TTL = 87300, DUE_MIN = 30, LATE_H = 3;
 const FAST_TRIES = 4, RETRY_GAP = 55 * 6e4, END_H = 23, DAY_CALLS = 3e3 + 4 * Math.max(0, CG_TOP_N - 500);
 const ROUNDS_MIN = [30, 750], ROUND_CALLS = DAY_CALLS / ROUNDS_MIN.length;
-const CLOSE_MIN = 0.95, CLOSE_ASKED = 0.9;
-const PROBE_N = 12, PROBE_MISS = 0;
+const CLOSE_MIN = 0.95, CLOSE_ASKED = 0.9, CLOSE_MAIN = 500, CLOSE_TAIL = 0.75;
+const PROBE_N = 12, PROBE_MISS = CG_TOP_N > 500 ? 1 : 0;
 const ALT_DONE = 0.95;
 const altDone = (have, answered, asked) => asked > 0 && answered >= asked * CLOSE_ASKED && have >= answered * ALT_DONE;
 const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 366, STOCK_DAYS = 31, CLOSE_DAYS = 2;
 const CLOSE_TOP = CG_TOP_N, STOCKS_N = 120, STABLE_MAX = 80, STABLE_MIN_CAP = 1e6, ALT_N = 100;
-const PER_MIN = 300, CONC = 4, DAILY_BUDGET = CG_TOP_N + 500, DAILY_DEADLINE = 7 * 6e4;
+const PER_MIN = 400, CONC = 6, DAILY_BUDGET = CG_TOP_N + 500, DAILY_DEADLINE = 7 * 6e4;
 const PARTS = ["alt", "stables", "stocks", "close"];
 const FILES = { alt: ["cg-alt.json", "cg-season.json"], stables: ["cg-stables.json"], stocks: ["cg-stocks.json"], close: ["cg-close.json"] };
 const PEG_MIN = 0.9, PEG_MAX = 1.1;
@@ -263,6 +263,10 @@ function probeOk(charts, ids, today) {
   return { answered: ans.length, have, ready: ans.length > 0 && have >= ans.length - PROBE_MISS && have >= Math.min(ans.length, PROBE_N - PROBE_MISS) };
 }
 const closeDone = (n, answered, asked) => asked > 0 && answered >= asked * CLOSE_ASKED && n >= answered * CLOSE_MIN;
+function closeReady(ids, main, have, charts) {
+  const cnt = (l) => [l.filter(have).length, l.filter(charts).length, l.length], a = cnt(main), b = cnt(ids);
+  return closeDone(...a) && b[1] >= b[2] * CLOSE_ASKED && b[0] >= b[1] * CLOSE_TAIL;
+}
 function appCoins(root = ROOT) {
   const out = {};
   try {
@@ -403,7 +407,7 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
       const ids = closeIds;
       await each(ids.filter((id) => !charts[id]), CONC, (id) => chart(id, CLOSE_DAYS));
       const c = closeFrom({ charts, today, nowMs }), answered = ids.filter((id) => charts[id]).length;
-      out.ok.close = closeDone(Object.keys(c.p).length, answered, ids.length) && !!c.p.bitcoin;
+      out.ok.close = closeReady(ids, ids.slice(0, CLOSE_MAIN), (id) => c.p[id] > 0, (id) => !!charts[id]) && !!c.p.bitcoin;
       if (out.ok.close) out.files["cg-close.json"] = c;
       log("cg daily: the 00:00 close for", Object.keys(c.p).length, "of", ids.length, "coins (" + answered + " charts answered)" + (out.ok.close ? "" : " — not enough: tried again next run"));
     } catch (e) {
@@ -542,7 +546,9 @@ export {
   ALT_N,
   CLOSE_ASKED,
   CLOSE_DAYS,
+  CLOSE_MAIN,
   CLOSE_MIN,
+  CLOSE_TAIL,
   CLOSE_TOP,
   CONC,
   DAILY_BUDGET,
@@ -583,6 +589,7 @@ export {
   closeDay,
   closeDone,
   closeFrom,
+  closeReady,
   daily,
   dailyStep,
   each,

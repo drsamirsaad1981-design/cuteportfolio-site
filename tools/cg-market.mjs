@@ -31,7 +31,8 @@ function fundCats(cats, max = FUND_CAT_MAX) {
 const FUND_ALWAYS = /^(FIGR_HELOC)$/;
 const FUND_SYM = /^(BUIDL|USYC|USTB|USTBL|OUSG|JTRSY|JAAA|EUTBL|BENJI|FOBXX|TBILL|STBT|WTGXX|VBILL|ACRED|XEVT|FIGR_HELOC)$/;
 const FUND_NAME = /treasur(y|ies)|\bt-?bills?\b|money market|government securities|liquidity fund|\bclo\b|private credit|home equity|\bheloc\b|institutional digital/i;
-const PAGES = 4, PER = 250, BUDGET = 24, CAT_PAGES = 3, MIN_VISIBLE = CG_TOP_N, MAX_PAGES = Math.max(5, Math.ceil(CG_TOP_N * 1.25 / PER)), TOP_N = 150, TOP_VISIBLE = 100;
+const PAGES = Math.max(4, Math.ceil(CG_TOP_N * 1.25 / 250)), PER = 250, CAT_PAGES = 3, MIN_VISIBLE = CG_TOP_N, MAX_PAGES = PAGES + 1, TOP_N = 150, TOP_VISIBLE = 100;
+const BUDGET = PAGES + 3 + CAT_PAGES + (TOKEN_STOCK_CATS.length - 2) + CAT_PAGES * PEG_CATS.length + FUND_CAT_MAX + (MAX_PAGES - PAGES) + 1;
 const H = 36e5;
 const DAY = 864e5;
 const p6 = (v) => +(+v).toPrecision(6);
@@ -283,7 +284,7 @@ async function marketStep({ api, M = null, state = {}, known = new Map(), oldSto
         continue;
       }
       const r = cgRow(c, known.get(String(c.id)));
-      if (P.ids.has(String(c.id)) || M && M.isStable && M.isStable(r) || pegNear(c, eur)) {
+      if (!(M && M.PEG_NOT && M.PEG_NOT.indexOf(r.id) > -1) && (P.ids.has(String(c.id)) || M && M.isStable && M.isStable(r) || pegNear(c, eur))) {
         r.peg = true;
         pegs++;
       }

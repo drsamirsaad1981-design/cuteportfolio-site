@@ -13,7 +13,7 @@ const BV = process.env.BV_API || "https://bitview.space";
 const SRC = "Bitview daily price (bitview.space, CC BY 4.0)";
 const SRC_MIXED = "Bitview daily price until 2017-08-16, Binance BTCUSDT daily close (UTC) until the switch to Bitview, Bitview after";
 const EARLY = "bitview", LATE = "bitview";
-const SWITCH_FAR = 0.02, SWITCH_FAR_SHARE = 0.01, SWITCH_MEDIAN = 5e-3;
+const SWITCH_FAR = 0.02, SWITCH_FAR_SHARE = 0.04, SWITCH_RECENT_SHARE = 0.01, SWITCH_MEDIAN = 5e-3;
 const fitDay = (d) => d - (d + 4) % 7;
 function build(series, old, nowMs = Date.now(), cl = null) {
   const days = [...series.keys()].filter((d) => d >= FROM && series.get(d) > 0).sort((x, y) => x - y);
@@ -125,7 +125,8 @@ function switchCheck(kept, got, have) {
   }
   if (!gaps.length) return { ok: false, why: "nothing to compare" };
   const far = gaps.filter((g) => g > SWITCH_FAR).length, med = gaps.slice().sort((x, y) => x - y)[gaps.length >> 1];
-  return { ok: far <= gaps.length * SWITCH_FAR_SHARE && med <= SWITCH_MEDIAN, why: `${far} of ${gaps.length} days over ${SWITCH_FAR * 100}% apart, median gap ${(med * 100).toFixed(3)}%`, far, n: gaps.length, med };
+  const last = gaps.slice(-365), farY = last.filter((g) => g > SWITCH_FAR).length;
+  return { ok: far <= gaps.length * SWITCH_FAR_SHARE && farY <= last.length * SWITCH_RECENT_SHARE && med <= SWITCH_MEDIAN, why: `${far} of ${gaps.length} days over ${SWITCH_FAR * 100}% apart (${farY} of the last ${last.length}), median gap ${(med * 100).toFixed(3)}%`, far, farY, n: gaps.length, med };
 }
 const clOf = (f, last) => {
   const rel = Array.isArray(f.released) ? f.released : [];
@@ -255,6 +256,7 @@ export {
   SWITCH_FAR,
   SWITCH_FAR_SHARE,
   SWITCH_MEDIAN,
+  SWITCH_RECENT_SHARE,
   build,
   fitDay,
   main,

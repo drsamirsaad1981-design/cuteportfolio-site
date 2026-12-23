@@ -67,6 +67,10 @@ async function pushP(dir, { token, fetchFn = fetch, log = console.log } = {}) {
   }
 }
 let storeHook = null;
+import { shapeOk, storeBetter } from "./fng-shape.mjs";
+const STORE_FIRST = ["fundhist.json", "fngclose.json", "fngown.json"];
+SNAP_FILES.push(...STORE_FIRST);
+storeHook = { names: STORE_FIRST, better: storeBetter, why: (f, w) => shapeOk(f, w) ? "behind the cached copy" : "not a whole file" };
 async function pull(dir, { token, fetchFn = fetch, log = console.log, only = null, strict = false } = {}) {
   let n = 0, bad = false;
   for (const f of only ? SNAP_FILES.filter((x) => only.includes(x)) : SNAP_FILES) {
@@ -257,6 +261,7 @@ export {
   DAILY,
   SHADOW,
   SNAP_FILES,
+  STORE_FIRST,
   WORKER,
   alerts,
   bundleP,
@@ -266,5 +271,6 @@ export {
   push,
   pushDaily,
   pushP,
-  pushShadow
+  pushShadow,
+  storeBetter
 };

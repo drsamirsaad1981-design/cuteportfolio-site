@@ -14,6 +14,7 @@ const ALT_DONE = 0.95;
 const altDone = (have, answered, asked) => asked > 0 && answered >= asked * CLOSE_ASKED && have >= answered * ALT_DONE;
 const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 366, STOCK_DAYS = 31, CLOSE_DAYS = 2;
 const CLOSE_TOP = CG_TOP_N, STOCKS_N = 120, STABLE_MAX = 80, STABLE_MIN_CAP = 1e6, ALT_N = 100;
+const ALT_SPARE = 30, ALT_MIN_VOL = 5e5, ALT_VOL_DAYS = 30;
 const PER_MIN = 400, CONC = 6, DAILY_BUDGET = CG_TOP_N + 500, DAILY_DEADLINE = 7 * 6e4;
 const PARTS = ["alt", "stables", "stocks", "close", "vol"];
 const FILES = { alt: ["cg-alt.json", "cg-season.json"], stables: ["cg-stables.json"], stocks: ["cg-stocks.json"], close: ["cg-close.json"], vol: [VOL_FILE] };
@@ -64,7 +65,7 @@ function daily(arr, tol = 5 * 6e4) {
 }
 function chartOf(j) {
   if (!j || !Array.isArray(j.prices)) return null;
-  return { p: daily(j.prices), c: daily(j.market_caps), v: daily(j.total_volumes) };
+  return { p: daily(j.prices), c: daily(j.market_caps), v: daily(j.total_volumes), hasVol: Array.isArray(j.total_volumes) && j.total_volumes.length > 0 };
 }
 function totalOf(j) {
   const a = j && (j.market_cap_chart && j.market_cap_chart.market_cap || j.market_caps || j.market_cap);
@@ -113,7 +114,7 @@ function altFrom({ charts, alts, extras = [], today, total = null, usdt = null, 
   }
   const btc = three("bitcoin");
   const value = now ? Math.round(now.beat / now.n * 100) : null;
-  return { updated: new Date(nowMs).toISOString(), today: closeDay(today), idx, live: {}, ethbtc, dom, domEst: [], domUsdt, usdtEst: [], official: null, own: value, list: "cg", breadth: { 7: at(today, 7), 30: at(today, 30), 90: now }, btc, coins: alts.map((c) => ({ id: c.id, sym: c.sym, name: c.name, img: c.img, rank: c.rank, p: three(c.id) })), mine: Object.fromEntries(extras.map((id) => [id, three(id)]).filter(([, p]) => p.some((v) => v != null))), closed: btc[1] != null && btc[2] != null ? { day: closeDay(today), btc, p: closedP } : null, src: "cg", fetchedAt: nowMs };
+  return { updated: new Date(nowMs).toISOString(), today: closeDay(today), idx, live: {}, ethbtc, dom, domEst: [], domUsdt, usdtEst: [], official: null, own: value, list: "cg", breadth: { 7: at(today, 7), 30: at(today, 30), 90: now }, btc, coins: alts.map((c) => ({ id: c.id, sym: c.sym, name: c.name, img: c.img, rank: c.rank, p: three(c.id) })), mine: Object.fromEntries(extras.map((id) => [id, three(id)]).filter(([, p]) => p.some((v) => v != null))), closed: btc[1] != null && btc[2] != null ? { day: closeDay(today), btc, p: closedP } : null, minVol: ALT_MIN_VOL, src: "cg", fetchedAt: nowMs };
 }
 function seasonFrom(page, nAlts, ready = null) {
   const b = page && page.breadth && page.breadth[90];
@@ -128,6 +129,41 @@ function altList(rows, M, n = ALT_N) {
     seen.add(r.id);
     if (r.peg || M && M.isExcluded && M.isExcluded(r) || M && M.isTokenStock && M.isTokenStock(r)) continue;
     out.push(r);
+    if (out.length === n) break;
+  }
+  return out;
+}
+function usualVol(chart, today, days = ALT_VOL_DAYS) {
+  if (!chart || !chart.p || !chart.hasVol) return null;
+  const v = [];
+  for (let d = today; d > today - days; d--) if (chart.p[d] > 0) v.push(chart.v && chart.v[d] || 0);
+  if (!v.length) return null;
+  v.sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+function altPick(cands, charts, today, n = ALT_N) {
+  const out = [];
+  for (const c of cands) {
+    const h = charts[c.id];
+    if (!h || chg(h.p, today, PERIOD) == null) continue;
+    const v = usualVol(h, today);
+    if (v != null && v < ALT_MIN_VOL) continue;
+    out.push(c);
+    if (out.length === n) break;
+  }
+  return out;
+}
+function altWanted(cands, charts, today, n = ALT_N) {
+  const out = [];
+  for (const c of cands) {
+    const h = charts[c.id];
+    if (h) {
+      const v = usualVol(h, today);
+      if (v != null && v < ALT_MIN_VOL) continue;
+      if (h.p[today] > 0 && chg(h.p, today, PERIOD) == null) continue;
+    }
+    out.push(c);
     if (out.length === n) break;
   }
   return out;
@@ -334,7 +370,7 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
     }
     return c;
   };
-  const alts = fresh ? altList(rows, M) : [], extras = Object.keys(coins).filter((id) => id !== "bitcoin" && !alts.some((c) => c.id === id));
+  const alts = fresh ? altList(rows, M, ALT_N + ALT_SPARE) : [], extras = Object.keys(coins).filter((id) => id !== "bitcoin" && !alts.some((c) => c.id === id));
   const rankedIds = fresh ? rows.slice(0, CLOSE_TOP).filter((r) => r && r.id && !r.peg && !(M && M.isTokenStock && M.isTokenStock(r))).map((r) => r.id) : [];
   const closeIds = fresh ? [...new Set([...rankedIds, ...Object.keys(coins), "bitcoin"])] : [];
   const stockRows = fresh ? (Array.isArray(market.stocks) ? market.stocks : []).filter((r) => r && r.id && r.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, STOCKS_N) : [];
@@ -386,17 +422,18 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
       await each([...alts.map((c) => c.id), ...extras], CONC, (id) => chart(id, DEEP));
       const tq = await get(CHART("tether", USDT_DAYS)), tc = chartOf(tq), total = totalOf(await get("/global/market_cap_chart?vs_currency=usd&days=365"));
       if (!total) log("cg daily: the market's total by day did not answer — no dominance lines today");
-      const page = altFrom({ charts, alts, extras, today, total, usdt: tc && tc.c, nowMs });
-      const answered = alts.filter((c) => charts[c.id]).length, carry = alts.filter((c) => charts[c.id] && charts[c.id].p && charts[c.id].p[today] > 0).length;
-      const done = altDone(carry, answered, alts.length), season = seasonFrom(page, alts.length, done);
-      if (alts.length >= 50 && season && done) {
+      const idx = altPick(alts, charts, today), inIdx = new Set(idx.map((c) => c.id));
+      const page = altFrom({ charts, alts: idx, extras: [...extras, ...alts.map((c) => c.id).filter((id) => !inIdx.has(id))], today, total, usdt: tc && tc.c, nowMs });
+      const must = altWanted(alts, charts, today), answered = must.filter((c) => charts[c.id]).length, carry = must.filter((c) => charts[c.id] && charts[c.id].p && charts[c.id].p[today] > 0).length;
+      const done = altDone(carry, answered, must.length), season = seasonFrom(page, idx.length, done);
+      if (idx.length >= 50 && season && done) {
         out.files["cg-alt.json"] = page;
         out.files["cg-season.json"] = season;
         out.ok.alt = true;
-        log("cg daily: Altcoin Season", page.idx.length, "days of the index ·", carry, "of", answered, "answered carry the day ·", season.have, "of", alts.length, "with a 90-day change ·", Object.keys(page.mine).length, "of the app's own");
+        log("cg daily: Altcoin Season", page.idx.length, "days of the index ·", carry, "of", answered, "answered carry the day ·", season.have, "of", idx.length, "counted, from", alts.length, "asked ·", Object.keys(page.mine).length, "of the app's own");
       } else {
         out.ok.alt = false;
-        log("cg daily: Altcoin Season — the day is not out for enough coins (" + carry + " of " + answered + " answered carry it, " + answered + " of " + alts.length + " answered; needs " + Math.round(ALT_DONE * 100) + "% and " + Math.round(CLOSE_ASKED * 100) + "%)" + (season ? "" : " or under 50 coins have a 90-day change") + ": tried again next run");
+        log("cg daily: Altcoin Season — the day is not out for enough coins (" + carry + " of " + answered + " answered carry it, " + answered + " of " + must.length + " answered; needs " + Math.round(ALT_DONE * 100) + "% and " + Math.round(CLOSE_ASKED * 100) + "%)" + (season ? "" : " or under 50 coins have a 90-day change") + ": tried again next run");
       }
     } catch (e) {
       out.ok.alt = false;
@@ -557,7 +594,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 }
 export {
   ALT_DONE,
+  ALT_MIN_VOL,
   ALT_N,
+  ALT_SPARE,
+  ALT_VOL_DAYS,
   CLOSE_ASKED,
   CLOSE_DAYS,
   CLOSE_MAIN,
@@ -596,6 +636,8 @@ export {
   altDone,
   altFrom,
   altList,
+  altPick,
+  altWanted,
   appCoins,
   appMarket,
   chartOf,
@@ -621,5 +663,6 @@ export {
   stablesFromCg,
   stocksFrom,
   totalOf,
-  usdPegs
+  usdPegs,
+  usualVol
 };

@@ -12,7 +12,7 @@ Cute Portfolio is an information tool: not financial, investment or legal advice
 
 ## Facts
 - Price: free; an optional premium membership in the Telegram bot, paid with Telegram Stars.
-- Assets: any coin listed on Coingecko; tokenized US shares on Binance (bStocks); gold, silver, platinum and copper in a portfolio, 13 metals in the Market Hub; cash and certificates in net worth.
-- Data: Coingecko, Binance, SoSoValue, Bitview, MetalCharts, the European Central Bank. Data provided by Coingecko.
+- Assets: any coin listed on CoinGecko; tokenized US shares on Binance (bStocks); gold, silver, platinum and copper in a portfolio, 13 metals in the Market Hub; cash and certificates in net worth.
+- Data: CoinGecko, Binance, SoSoValue, Bitview, MetalCharts, the European Central Bank. Data provided by CoinGecko.
 - Sign-up: open and free (Google or any e-mail); the Market Hub needs no account.
 - Contact: support@cuteportfolio.com

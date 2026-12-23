@@ -1,7 +1,7 @@
 # 🧹 The CoinGecko move's purge — this repo's part (released 17 Dec 2026). Run by hand only, one step at a time:
 #   1. pause — disables "Price history" (prices.yml) so no run writes while the KV is purged (the private repo's APPLY run).
 #   2. caches — deletes the price job's state-* caches made BEFORE the release (encrypted; the CoinMarketCap era — a cache made
-#      after it holds no Coingecko row: tools/state-files.mjs) and every cgstate-* cache (the stopped phase-1 shadow).
+#      after it holds no CoinGecko row: tools/state-files.mjs) and every cgstate-* cache (the stopped phase-1 shadow).
 #      The next run refills what it lacks from the Worker (snap-sync.mjs pull out m).
 #   3. resume — enables prices.yml again and starts one run.
 name: CoinGecko purge — caches

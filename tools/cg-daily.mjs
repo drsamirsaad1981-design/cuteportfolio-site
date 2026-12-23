@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { client } from "./cg-market.mjs";
 import { CG_TOP_N } from "./cg-size.mjs";
+import { VOL_FILE, VOL_START, volStep } from "./btc-vol.mjs";
 const DAILY_TTL = 87300, DUE_MIN = 30, LATE_H = 3;
 const FAST_TRIES = 4, RETRY_GAP = 55 * 6e4, END_H = 23, DAY_CALLS = 3e3 + 4 * Math.max(0, CG_TOP_N - 500);
 const ROUNDS_MIN = [30, 750], ROUND_CALLS = DAY_CALLS / ROUNDS_MIN.length;
@@ -14,8 +15,8 @@ const altDone = (have, answered, asked) => asked > 0 && answered >= asked * CLOS
 const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 366, STOCK_DAYS = 31, CLOSE_DAYS = 2;
 const CLOSE_TOP = CG_TOP_N, STOCKS_N = 120, STABLE_MAX = 80, STABLE_MIN_CAP = 1e6, ALT_N = 100;
 const PER_MIN = 400, CONC = 6, DAILY_BUDGET = CG_TOP_N + 500, DAILY_DEADLINE = 7 * 6e4;
-const PARTS = ["alt", "stables", "stocks", "close"];
-const FILES = { alt: ["cg-alt.json", "cg-season.json"], stables: ["cg-stables.json"], stocks: ["cg-stocks.json"], close: ["cg-close.json"] };
+const PARTS = ["alt", "stables", "stocks", "close", "vol"];
+const FILES = { alt: ["cg-alt.json", "cg-season.json"], stables: ["cg-stables.json"], stocks: ["cg-stocks.json"], close: ["cg-close.json"], vol: [VOL_FILE] };
 const PEG_MIN = 0.9, PEG_MAX = 1.1;
 const DAY = 864e5;
 const iso = (d) => new Date(d * DAY).toISOString().slice(0, 10);
@@ -317,7 +318,7 @@ async function each(items, n, fn) {
 const CHART = (id, days) => `/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}&interval=daily`;
 const HOURLY = (id, days) => `/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}`;
 async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = {}, nowMs = Date.now(), log = () => {
-}, left = () => Infinity, chain = null }) {
+}, left = () => Infinity, chain = null, fetchFn = fetch, sleep }) {
   const out = { files: {}, ok: {}, today: null, waited: false, noLists: false, short: [] };
   const want = new Set(todo), d0 = Math.floor(nowMs / DAY);
   const fresh = market && Array.isArray(market.top) && market.top.length >= 100 && market.top[0] && market.top[0].src === "cg" && nowMs - (Date.parse(market.parts && market.parts.top || market.updated) || 0) < 90 * 6e4;
@@ -337,7 +338,7 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
   const rankedIds = fresh ? rows.slice(0, CLOSE_TOP).filter((r) => r && r.id && !r.peg && !(M && M.isTokenStock && M.isTokenStock(r))).map((r) => r.id) : [];
   const closeIds = fresh ? [...new Set([...rankedIds, ...Object.keys(coins), "bitcoin"])] : [];
   const stockRows = fresh ? (Array.isArray(market.stocks) ? market.stocks : []).filter((r) => r && r.id && r.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, STOCKS_N) : [];
-  const need = { alt: () => 2 + [...alts.map((c) => c.id), ...extras].filter((id) => !(charts[id] && charts[id].days >= DEEP)).length + (charts.bitcoin ? 0 : 1), close: () => closeIds.filter((id) => !charts[id]).length, stocks: () => stockRows.length, stables: () => 2 + STABLE_MAX };
+  const need = { alt: () => 2 + [...alts.map((c) => c.id), ...extras].filter((id) => !(charts[id] && charts[id].days >= DEEP)).length + (charts.bitcoin ? 0 : 1), close: () => closeIds.filter((id) => !charts[id]).length, stocks: () => stockRows.length, stables: () => 2 + STABLE_MAX, vol: () => 1 };
   const fits = (part) => {
     const n = need[part](), l = left();
     if (n <= l) return true;
@@ -463,6 +464,18 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
       log("cg daily: stablecoins", String(e && e.message).slice(0, 80));
     }
   }
+  if (want.has("vol") && fits("vol")) {
+    try {
+      const b = chartOf(await get(CHART("bitcoin", d0 - Date.parse(VOL_START + "T00:00:00Z") / DAY + 2)));
+      const r = await volStep({ cgVol: b ? b.v : {}, nowMs, fetchFn, sleep, log });
+      out.ok.vol = r.done;
+      out.volWait = r.waiting;
+      if (r.file) out.files[VOL_FILE] = r.file;
+    } catch (e) {
+      out.ok.vol = false;
+      log("cg daily: btc volume", String(e && e.message).slice(0, 80));
+    }
+  }
   return out;
 }
 const readJson = (f) => {
@@ -504,7 +517,7 @@ async function run({ liveDir = "out", outDir = "out-cgd", markFile = process.env
     log("cg daily: the app's market rules could not be read —", String(e && e.message).slice(0, 80));
   }
   log("cg daily: round", P.round, "— parts to do —", P.todo.join(", "));
-  const r = await dailyStep({ get, market: readJson(path.join(live, "m", "market.json")), top500: readJson(path.join(live, "m", "top500.json")), todo: P.todo, M, coins: appCoins(root), nowMs, log, left: () => Math.max(0, api.budget - api.calls), chain: chain && typeof chain.step === "function" ? chain.step : chain });
+  const r = await dailyStep({ get, market: readJson(path.join(live, "m", "market.json")), top500: readJson(path.join(live, "m", "top500.json")), todo: P.todo, M, coins: appCoins(root), nowMs, log, fetchFn, sleep, left: () => Math.max(0, api.budget - api.calls), chain: chain && typeof chain.step === "function" ? chain.step : chain });
   fs.writeFileSync(markFile, JSON.stringify({ ...P.mark, calls: (+P.mark.calls || 0) + (api.calls || 0) }));
   fs.mkdirSync(out, { recursive: true });
   for (const [f, j] of Object.entries(r.files)) fs.writeFileSync(path.join(out, f), JSON.stringify(j));
@@ -512,8 +525,9 @@ async function run({ liveDir = "out", outDir = "out-cgd", markFile = process.env
   let mark = P.mark;
   for (const part of P.todo) {
     if (r.short && r.short.includes(part)) continue;
+    if (part === "vol" && r.volWait) continue;
     if (r.waited && (part === "alt" || part === "close") && !r.ok[part]) continue;
-    if (r.noLists && part !== "stables") continue;
+    if (r.noLists && part !== "stables" && part !== "vol") continue;
     mark = marked(mark, part, !!r.ok[part] && FILES[part].every((f) => sent[f] === true), nowMs);
   }
   mark = { ...mark, calls: (+mark.calls || 0) + (api.calls || 0) };

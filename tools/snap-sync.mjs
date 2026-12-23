@@ -179,7 +179,7 @@ async function pushShadow(dir, { token, fetchFn = fetch, log = console.log } = {
   }
   return n;
 }
-const DAILY = ["cg-alt.json", "cg-season.json", "cg-stables.json", "cg-stocks.json", "cg-close.json"];
+const DAILY = ["cg-alt.json", "cg-season.json", "cg-stables.json", "cg-stocks.json", "cg-close.json", "cg-vol.json"];
 const CHAIN_FILE = "stables-chain.json";
 async function pushDaily(dir, files = DAILY, { token, fetchFn = fetch, log = console.log } = {}) {
   const sent = {};

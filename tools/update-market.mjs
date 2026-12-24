@@ -557,7 +557,7 @@ async function main() {
     const alt = await altSeason(all.concat(big.filter((r) => !all.some((t) => t.id === r.id))), snap.global, order, official);
     const base = alt || old.alt || null;
     if (official != null) {
-      snap.alt = { ...base || {}, value: official, label: seasonLabel(official), ready: true, src: "cmc", own: alt && alt.value != null ? alt.value : null, at: ca.snapshot_time || now };
+      snap.alt = { ...base || {}, value: official, label: FG.seasonLabel(official), ready: true, src: "cmc", own: alt && alt.value != null ? alt.value : null, at: ca.snapshot_time || now };
       snap.parts.alt = now;
     } else if (alt) {
       snap.alt = { ...alt, src: "own" };
@@ -566,7 +566,7 @@ async function main() {
   } catch (e) {
     log("alt season:", e.message);
     if (official != null) {
-      snap.alt = { ...old.alt || {}, value: official, label: seasonLabel(official), ready: true, src: "cmc" };
+      snap.alt = { ...old.alt || {}, value: official, label: FG.seasonLabel(official), ready: true, src: "cmc" };
       snap.parts.alt = now;
     } else if (old.alt) snap.alt = old.alt;
   }
@@ -1007,9 +1007,8 @@ async function altSeason(all, glob, order, official) {
   }
   const beat = have.filter((v) => v > b90).length, value = Math.round(beat / have.length * 100);
   log("alt season 90d:", value, `(${beat}/${have.length})`);
-  return { value, beat, n: have.length, btc90: +b90.toFixed(2), period: "90d", ready: have.length >= alts.length * 0.9, have: have.length, label: seasonLabel(value) };
+  return { value, beat, n: have.length, btc90: +b90.toFixed(2), period: "90d", ready: have.length >= alts.length * 0.9, have: have.length, label: FG.seasonLabel(value) };
 }
-const seasonLabel = (v) => v >= 75 ? "Altcoin Season" : v <= 25 ? "Bitcoin Season" : v >= 50 ? "Leaning Altcoins" : "Leaning Bitcoin";
 function chg(hist, id, day, per) {
   const d = hist[id] && hist[id].d;
   if (!d || !d[day]) return null;

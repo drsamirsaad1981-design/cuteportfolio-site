@@ -6,6 +6,7 @@ const FNG_REREAD_MS = 20 * 36e5;
 const FNG_RETRY_MS = 36e5;
 const DAY = 864e5;
 const FNG_BANDS = [[30, "Extreme Fear"], [45, "Fear"], [55, "Neutral"], [70, "Greed"], [100, "Extreme Greed"]];
+const seasonLabel = (v) => v >= 75 ? "Altcoin Season" : v <= 25 ? "Bitcoin Season" : v >= 50 ? "Leaning Altcoins" : "Leaning Bitcoin";
 const fngLabel = (v) => {
   const r = Math.round(+v);
   for (const [hi, name] of FNG_BANDS) if (r <= hi) return name;
@@ -104,5 +105,6 @@ export {
   fngPart,
   fngRefDay,
   fngRows,
-  fngStep
+  fngStep,
+  seasonLabel
 };

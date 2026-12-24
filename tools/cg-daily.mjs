@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { client } from "./cg-market.mjs";
 import { CG_TOP_N } from "./cg-size.mjs";
+import { seasonLabel } from "./cg-fng.mjs";
 import { VOL_FILE, VOL_START, volStep } from "./btc-vol.mjs";
 const DAILY_TTL = 87300, DUE_MIN = 30, LATE_H = 3;
 const FAST_TRIES = 4, RETRY_GAP = 55 * 6e4, END_H = 23, DAY_CALLS = 3e3 + 4 * Math.max(0, CG_TOP_N - 500);
@@ -77,7 +78,6 @@ function chg(d, day, per) {
   const t = day - per, then = d[t] || d[t - 1] || d[t + 1];
   return then ? (d[day] / then - 1) * 100 : null;
 }
-const seasonLabel = (v) => v >= 75 ? "Altcoin Season" : v <= 25 ? "Bitcoin Season" : v >= 50 ? "Leaning Altcoins" : "Leaning Bitcoin";
 const closeDay = (pointDay) => pointDay - 1;
 function altFrom({ charts, alts, extras = [], wide = [], today, total = null, usdt = null, nowMs }) {
   const P = (id) => charts[id] && charts[id].p;

@@ -4,6 +4,16 @@ const XA_HOSTS = (process.env.XA_API || "https://cdn.jsdelivr.net/npm/@fawazahme
 const ECB = process.env.ECB_API || "https://data-api.ecb.europa.eu/service/data/EXR";
 const MC_CREDIT = "https://metalcharts.org/?via=7c77b34e1c";
 const MC_EVERY = 4.5 * 36e5 - 10 * 6e4;
+const MC_MONTH = 195, MC_GAP_MAX = 10 * 36e5;
+function mcUsed(use, now) {
+  const d = new Date(now), m = d.toISOString().slice(0, 7), t0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  if (use && use.m === m && use.n >= 0) return { m, n: +use.n };
+  return { m, n: m === "2026-12" ? 170 + Math.max(0, Math.round((now - Date.UTC(2026, 11, 24, 2)) / DAY * 5.4)) : Math.round((now - t0) / DAY * 5.4) };
+}
+function mcGap(use, now) {
+  const d = new Date(now), end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1), left = MC_MONTH - mcUsed(use, now).n;
+  return Math.min(MC_GAP_MAX, Math.max(MC_EVERY, left > 0 ? (end - now) / left : MC_GAP_MAX));
+}
 const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
 async function getJson(url, { headers = {}, tries = 2, text = false, ms = 3e4 } = {}) {
   for (let i = 0; i < tries; i++) {
@@ -100,6 +110,8 @@ export {
   MC,
   MC_CREDIT,
   MC_EVERY,
+  MC_GAP_MAX,
+  MC_MONTH,
   MC_SYM,
   METALS_FIX,
   STEEL_MAX,
@@ -107,6 +119,8 @@ export {
   ecbRates,
   isoDay,
   keptMetals,
+  mcGap,
+  mcUsed,
   metalCharts,
   metalHistory,
   metalOk,

@@ -311,8 +311,10 @@ async function main() {
     const kept = SP.keptMetals(old.metals, old.metalsFix), oldM = kept.list, oldFx = old.fx && typeof old.fx === "object" ? old.fx : {}, P0 = old.parts || {};
     const okAt = P0.mc ? Date.parse(P0.mc) : 0, tryAt = P0.mcTry ? Date.parse(P0.mcTry) : 0;
     let mc = null;
-    if ((kept.reset || nowMs2 - okAt >= SP.MC_EVERY) && nowMs2 - tryAt >= 36e5) {
+    const mcUse = SP.mcUsed(P0.mcUse, nowMs2);
+    if ((kept.reset || nowMs2 - okAt >= SP.mcGap(mcUse, nowMs2)) && nowMs2 - tryAt >= 36e5) {
       mc = await SP.metalCharts(process.env.METALCHARTS_KEY);
+      if (process.env.METALCHARTS_KEY) mcUse.n += 1;
       if (mc.by) {
         snap.parts.mc = now;
         log("metals: MetalCharts", Object.entries(mc.by).map(([k, v]) => k + " " + v.price).join(", "));
@@ -390,6 +392,7 @@ async function main() {
       for (const k of due) {
         const h = await SP.metalHistory(process.env.METALCHARTS_KEY, SP.MC_SYM[k]);
         hTry[k] = now;
+        mcUse.n += 2;
         if (k === "steel" && refill) {
           tried = now;
           log("metals: the steel fix — its month asked from MetalCharts' history");
@@ -406,6 +409,7 @@ async function main() {
       if (due.length) snap.parts.mcHist = now;
       else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
     } else if (P0.mcHist) snap.parts.mcHist = P0.mcHist;
+    snap.parts.mcUse = mcUse;
     if (refill && keep.steel.size < 8) snap.steelRefill = { since: R0 && R0.since || now, ...tried ? { tried } : {} };
     else if (refill) log("metals: the steel fix — refill done,", keep.steel.size, "day(s) kept");
     const r7 = (v) => +(+v).toPrecision(7);

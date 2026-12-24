@@ -13,6 +13,7 @@ const PROBE_N = 12, PROBE_MISS = CG_TOP_N > 500 ? 1 : 0;
 const ALT_DONE = 0.95;
 const altDone = (have, answered, asked) => asked > 0 && answered >= asked * CLOSE_ASKED && have >= answered * ALT_DONE;
 const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 366, STOCK_DAYS = 31, CLOSE_DAYS = 2;
+const WIDE_DAYS = PERIOD + 2;
 const CLOSE_TOP = CG_TOP_N, STOCKS_N = 120, STABLE_MAX = 80, STABLE_MIN_CAP = 1e6, ALT_N = 100;
 const ALT_SPARE = 30, ALT_MIN_VOL = 5e5, ALT_VOL_DAYS = 30;
 const PER_MIN = 400, CONC = 6, DAILY_BUDGET = CG_TOP_N + 500, DAILY_DEADLINE = 7 * 6e4;
@@ -78,7 +79,7 @@ function chg(d, day, per) {
 }
 const seasonLabel = (v) => v >= 75 ? "Altcoin Season" : v <= 25 ? "Bitcoin Season" : v >= 50 ? "Leaning Altcoins" : "Leaning Bitcoin";
 const closeDay = (pointDay) => pointDay - 1;
-function altFrom({ charts, alts, extras = [], today, total = null, usdt = null, nowMs }) {
+function altFrom({ charts, alts, extras = [], wide = [], today, total = null, usdt = null, nowMs }) {
   const P = (id) => charts[id] && charts[id].p;
   const at = (day, per) => {
     const b = chg(P("bitcoin"), day, per);
@@ -107,9 +108,20 @@ function altFrom({ charts, alts, extras = [], today, total = null, usdt = null, 
     if (usdt && usdt[day] > 0) domUsdt[closeDay(day)] = r2(usdt[day] / t * 100);
   }
   const three = (id) => [7, 30, PERIOD].map((p) => r2(chg(P(id), today, p)));
+  const threeOr = (id) => {
+    const p = P(id);
+    if (!p || p[today] > 0 || !(p[today - 1] > 0)) return three(id);
+    return [7, 30, PERIOD].map((per) => {
+      const c = chg(p, today - 1, per);
+      if (per === 7) return c == null ? null : r2(c);
+      const b0 = chg(P("bitcoin"), today - 1, per), b1 = chg(P("bitcoin"), today, per);
+      return c == null || b0 == null || b1 == null ? null : r2(c - b0 + b1);
+    });
+  };
   const closedP = {};
-  for (const id of [...alts.map((c) => c.id), ...extras]) {
-    const p3 = three(id);
+  for (const id of new Set([...alts.map((c) => c.id), ...extras, ...wide])) {
+    if (id === "bitcoin") continue;
+    const p3 = threeOr(id);
     if (p3[1] != null && p3[2] != null) closedP[id] = p3;
   }
   const btc = three("bitcoin");
@@ -407,7 +419,7 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
     if (today === d0) {
       const pool = want.has("close") ? rankedIds : alts.map((c) => c.id), inAlt = new Set(alts.map((c) => c.id));
       const sample = spread(pool.filter((id) => id !== "bitcoin" && id !== "tether"));
-      await each(sample, CONC, (id) => chart(id, want.has("alt") && inAlt.has(id) ? DEEP : CLOSE_DAYS));
+      await each(sample, CONC, (id) => chart(id, want.has("alt") ? inAlt.has(id) ? DEEP : WIDE_DAYS : CLOSE_DAYS));
       const pr = probeOk(charts, sample, d0);
       if (!pr.ready && nowMs - d0 * DAY < LATE_H * 36e5) {
         today = null;
@@ -420,12 +432,17 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
   if (want.has("alt") && today != null && fits("alt")) {
     try {
       await each([...alts.map((c) => c.id), ...extras], CONC, (id) => chart(id, DEEP));
+      const must = altWanted(alts, charts, today), answered = must.filter((c) => charts[c.id]).length, carry = must.filter((c) => charts[c.id] && charts[c.id].p && charts[c.id].p[today] > 0).length;
+      const done = altDone(carry, answered, must.length);
+      if (done) {
+        if (left() >= need.close() + 2) await each(closeIds.filter((id) => !(charts[id] && charts[id].days >= WIDE_DAYS)), CONC, (id) => chart(id, WIDE_DAYS));
+        else log("cg daily: the wide strength is left out — the round has", left(), "calls left");
+      }
       const tq = await get(CHART("tether", USDT_DAYS)), tc = chartOf(tq), total = totalOf(await get("/global/market_cap_chart?vs_currency=usd&days=365"));
       if (!total) log("cg daily: the market's total by day did not answer — no dominance lines today");
       const idx = altPick(alts, charts, today), inIdx = new Set(idx.map((c) => c.id));
-      const page = altFrom({ charts, alts: idx, extras: [...extras, ...alts.map((c) => c.id).filter((id) => !inIdx.has(id))], today, total, usdt: tc && tc.c, nowMs });
-      const must = altWanted(alts, charts, today), answered = must.filter((c) => charts[c.id]).length, carry = must.filter((c) => charts[c.id] && charts[c.id].p && charts[c.id].p[today] > 0).length;
-      const done = altDone(carry, answered, must.length), season = seasonFrom(page, idx.length, done);
+      const page = altFrom({ charts, alts: idx, extras: [...extras, ...alts.map((c) => c.id).filter((id) => !inIdx.has(id))], wide: closeIds, today, total, usdt: tc && tc.c, nowMs });
+      const season = seasonFrom(page, idx.length, done);
       if (idx.length >= 50 && season && done) {
         out.files["cg-alt.json"] = page;
         out.files["cg-season.json"] = season;
@@ -633,6 +650,7 @@ export {
   STOCKS_N,
   STOCK_DAYS,
   USDT_DAYS,
+  WIDE_DAYS,
   altDone,
   altFrom,
   altList,

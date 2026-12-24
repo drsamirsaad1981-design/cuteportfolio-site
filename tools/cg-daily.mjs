@@ -4,8 +4,9 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { client } from "./cg-market.mjs";
 import { CG_TOP_N } from "./cg-size.mjs";
-import { seasonLabel } from "./cg-fng.mjs";
 import { VOL_FILE, VOL_START, volStep } from "./btc-vol.mjs";
+import { stablesPlace, altPlace } from "./pillars.mjs";
+import { seasonLabel } from "../samsam-core.js";
 const DAILY_TTL = 87300, DUE_MIN = 30, LATE_H = 3;
 const FAST_TRIES = 4, RETRY_GAP = 55 * 6e4, END_H = 23, DAY_CALLS = 3e3 + 4 * Math.max(0, CG_TOP_N - 500);
 const ROUNDS_MIN = [30, 750], ROUND_CALLS = DAY_CALLS / ROUNDS_MIN.length;
@@ -13,7 +14,7 @@ const CLOSE_MIN = 0.95, CLOSE_ASKED = 0.9, CLOSE_MAIN = 500, CLOSE_TAIL = 0.75;
 const PROBE_N = 12, PROBE_MISS = CG_TOP_N > 500 ? 1 : 0;
 const ALT_DONE = 0.95;
 const altDone = (have, answered, asked) => asked > 0 && answered >= asked * CLOSE_ASKED && have >= answered * ALT_DONE;
-const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 366, STOCK_DAYS = 31, CLOSE_DAYS = 2;
+const PERIOD = 90, DEEP = 460, USDT_DAYS = 365, STABLE_DAYS = 403, STOCK_DAYS = 31, CLOSE_DAYS = 2;
 const WIDE_DAYS = PERIOD + 2;
 const CLOSE_TOP = CG_TOP_N, STOCKS_N = 120, STABLE_MAX = 80, STABLE_MIN_CAP = 1e6, ALT_N = 100;
 const ALT_SPARE = 30, ALT_MIN_VOL = 5e5, ALT_VOL_DAYS = 30;
@@ -443,6 +444,10 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
       const idx = altPick(alts, charts, today), inIdx = new Set(idx.map((c) => c.id));
       const page = altFrom({ charts, alts: idx, extras: [...extras, ...alts.map((c) => c.id).filter((id) => !inIdx.has(id))], wide: closeIds, today, total, usdt: tc && tc.c, nowMs });
       const season = seasonFrom(page, idx.length, done);
+      if (season) {
+        const pl = altPlace(page.idx);
+        if (pl) season.pl = pl;
+      }
       if (idx.length >= 50 && season && done) {
         out.files["cg-alt.json"] = page;
         out.files["cg-season.json"] = season;
@@ -510,6 +515,10 @@ async function dailyStep({ get, market, top500, todo = PARTS, M = null, coins = 
         log("cg daily: the on-chain reading", String(e && e.message).slice(0, 80));
       }
       const s = cx && cx.mixed ? stablesFromCg({ list: cx.mixed.list, charts: sc, today: d0, nowMs, own: cx.mixed.own, chain: cx.mixed.chain }) : stablesFromCg({ list, charts: sc, today: d0, nowMs });
+      if (s) {
+        const pl = stablesPlace(sc);
+        if (pl) s.pl = pl;
+      }
       out.ok.stables = !!(s && s.total && s.n >= 10);
       if (out.ok.stables) out.files["cg-stables.json"] = s;
       log("cg daily: stablecoins", s ? s.n + " coins · " + s.tot.filter((v) => v != null).length + " of 31 days · a year ago " + (s.y1 ? "yes" : "—") + " · left out " + s.out.n : "none");

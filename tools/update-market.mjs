@@ -7,6 +7,10 @@ import * as ST from "./cmc-stables.mjs";
 import { CG_TOP_N } from "./cg-size.mjs";
 import { cgSettle, top500Alive } from "./cg-keep.mjs";
 import * as FG from "./cg-fng.mjs";
+import { seasonLabel } from "../samsam-core.js";
+import { fundingKept } from "./update-macro.mjs";
+import { ownPillars } from "./pillars.mjs";
+import { futLists } from "./fut-venues.mjs";
 const OUT = path.resolve(process.argv[2] || "out", "m");
 const FILE = path.join(OUT, "market.json");
 const HIST = path.join(OUT, "hist.json");
@@ -107,6 +111,27 @@ async function main() {
   } catch (_) {
   }
   for (const k of ["mvrv", "dxy", "funding", "stables"]) if (!snap[k] && old[k]) snap[k] = old[k];
+  if (snap.funding && !fundingKept(snap.funding)) {
+    log("funding: a part of other venues was dropped");
+    delete snap.funding;
+  }
+  try {
+    const { pillarsPart } = await import("./pillars.mjs"), rd = (f) => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"));
+      } catch (_) {
+        return null;
+      }
+    };
+    let fhist = null;
+    fhist = rd("fundhist.json");
+    const pp = pillarsPart({ btcday: rd("btcday.json"), mvrv: rd("mvrv.json"), fhist, dxy: snap.dxy && snap.dxy.pl, old: old.pillars, nowMs: Date.parse(now) });
+    if (pp) snap.pillars = pp;
+  } catch (e) {
+    log("pillars:", e.message);
+    const kept = ownPillars(old.pillars);
+    if (kept) snap.pillars = kept;
+  }
   if (MARKET_SRC === "cg") delete snap.stables;
   const nowMs = Date.parse(now);
   const IDMAP = path.join(OUT, "idmap.json"), SPARK = path.join(OUT, "spark.json");
@@ -736,8 +761,6 @@ async function links(top, stocks = [], metals = []) {
   } else Object.assign(out.cc, cc);
   for (const id of want.keys()) if (!cc[id]) out.ccMiss[id] = today;
   log("links: CoinCodex", found, "of", want.size, fullCc ? "(daily pass)" : "(new coins)");
-  const X = (sym) => String(sym || "").toUpperCase().replace(/^XBT$/, "BTC");
-  const unPrefix = (x) => x.replace(/^(?:1000000|100000|10000|1000|1M)(?=[A-Z]{2})/, "");
   const FUT_SRC = { hyperliquid: async () => {
     let j = null;
     try {
@@ -762,24 +785,7 @@ async function links(top, stocks = [], metals = []) {
     const j = await get("https://open-api.bingx.com/openApi/swap/v2/quote/contracts", 2);
     return (j && j.data || []).filter((x) => x.status === 1 && /-USDT$/.test(x.symbol || "")).map((x) => String(x.symbol).split("-")[0]);
   } };
-  out.futBy = out.futBy || {};
-  delete out.futBy.okx;
-  for (const [name, read] of Object.entries(FUT_SRC)) {
-    let list = [];
-    try {
-      list = [...new Set((await read()).map(X).flatMap((x) => [x, unPrefix(x)]).filter((x) => /^[A-Z0-9]{1,20}$/.test(x)))];
-    } catch (_) {
-    }
-    if (list.length > 20) {
-      out.futBy[name] = list.sort();
-      log("links: futures", name, list.length);
-    } else log("links: futures", name, "no answer, kept its last list (" + (out.futBy[name] || []).length + ")");
-  }
-  const fut = new Set([...Object.values(out.futBy).flat(), ...Object.keys(out.futBy).length ? [] : out.fut || []]);
-  if (fut.size > 100) {
-    out.fut = [...fut].sort();
-    log("links: futures in all", fut.size);
-  } else log("links: futures no answer, kept the last one");
+  await futLists(out, FUT_SRC, { log });
   if (stocks.length && today - (out.ccStockDay || 0) >= 7) {
     const ok = {};
     let asked = 0, seen = 0;

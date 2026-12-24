@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as C from "../samsam-core.js";
 import { ecbRates, xaDay, xaValues } from "./spot-sources.mjs";
+import { dxyPlace } from "./pillars.mjs";
 const DAY = 864e5, FAST = !!process.env.MACRO_FAST;
 const BV = process.env.BV_API || "https://bitview.space";
 const BV0 = Math.floor(Date.parse("2009-01-01T00:00:00Z") / 864e5);
@@ -229,14 +230,16 @@ function dxyFrom(rows, price, t, src) {
   const yr = rows.filter((x) => x[0] > day - 366).map((x) => x[1]).concat(price);
   return { v: 1, price: r6(price), prev: prev ? r6(prev) : null, ch24: prev ? +((price / prev - 1) * 100).toFixed(3) : null, ch7: wk ? +((price / wk - 1) * 100).toFixed(3) : null, lo52: rows.length > 200 ? r6(Math.min(...yr)) : null, hi52: rows.length > 200 ? r6(Math.max(...yr)) : null, spark: rows.slice(-22).map((x) => r6(x[1])), at: new Date(t).toISOString(), src };
 }
+const DXY_DAYS = 403;
 const DXY_ECB = "ICE's formula over the ECB's reference rates";
 async function dxyPart(old, nowMs = Date.now()) {
-  if (old && old.asked && nowMs - Date.parse(old.asked) < 3 * 36e5) return old;
-  const rates = await ecbRates(iso(Math.floor(nowMs / DAY) - 380));
+  if (old && old.asked && "pl" in old && nowMs - Date.parse(old.asked) < 3 * 36e5) return old;
+  const rates = await ecbRates(iso(Math.floor(nowMs / DAY) - DXY_DAYS));
   if (rates) {
     const rows2 = [...rates].map(([d3, r]) => [d3, dxyFormula(r)]).filter((x) => x[1] > 0), last2 = rows2[rows2.length - 1];
     const d2 = last2 && dxyFrom(rows2, last2[1], last2[0] * DAY + 15 * 36e5, DXY_ECB);
     if (d2) {
+      d2.pl = dxyPlace(rows2) || null;
       d2.asked = new Date(nowMs).toISOString();
       log("dxy (ECB, " + iso(last2[0]) + ")", d2.price, "day", d2.ch24, "week", d2.ch7);
       return d2;
@@ -257,6 +260,7 @@ async function dxyPart(old, nowMs = Date.now()) {
     d.lo52 = old.lo52 != null ? Math.min(old.lo52, d.price) : null;
     d.hi52 = old.hi52 != null ? Math.max(old.hi52, d.price) : null;
   }
+  d.pl = null;
   d.asked = new Date(nowMs).toISOString();
   log("dxy (exchange-api)", d.price);
   return d;
@@ -282,36 +286,47 @@ const VENUES = { Bitget: async (now) => {
   return { rate: num(c.funding) * 800, oi: +c.openInterest * +c.markPx || null, m7: m7of((Array.isArray(h) ? h : []).map((x) => [+x.time, num(x.fundingRate) * 800]), now) };
 } };
 const FAR_VENUES = Object.freeze(["Binance", "Bybit"]);
-async function viaRelay() {
+const FUNDING_VENUES = Object.freeze([...Object.keys(VENUES).map((k) => ({ k, far: false })), ...FAR_VENUES.map((k) => ({ k, far: true }))].map((x) => Object.freeze({ ...x, on: C.FUNDING_OK.includes(x.k) })));
+const venuesOn = (list = FUNDING_VENUES) => list.filter((x) => x.on).map((x) => x.k);
+async function viaRelay(on) {
   const j = await get(`${RELAY}?pub=btcFunding`, { tries: 1 });
-  return j && Array.isArray(j.venues) ? j.venues.filter((x) => x && FAR_VENUES.includes(x.k)) : [];
+  return j && Array.isArray(j.venues) ? j.venues.filter((x) => x && on.includes(x.k)) : [];
 }
 const sane = (x) => x && typeof x.rate === "number" && Number.isFinite(x.rate) && Math.abs(x.rate) <= 2;
-function fundingMix(rows, nowMs = Date.now()) {
-  const v = rows.filter(sane).map((x) => ({ k: x.k, rate: r4(x.rate), oi: x.oi > 1e6 && x.oi < 1e12 ? Math.round(x.oi) : null, m7: x.m7 != null && isFinite(x.m7) && Math.abs(x.m7) <= 2 ? r4(x.m7) : null }));
+function fundingMix(rows, nowMs = Date.now(), on = venuesOn()) {
+  const v = rows.filter((x) => sane(x) && on.includes(x.k)).map((x) => ({ k: x.k, rate: r4(x.rate), oi: x.oi > 1e6 && x.oi < 1e12 ? Math.round(x.oi) : null, m7: x.m7 != null && isFinite(x.m7) && Math.abs(x.m7) <= 2 ? r4(x.m7) : null }));
+  const need = Math.min(3, on.length);
+  if (!need) return null;
+  const at = new Date(nowMs).toISOString();
+  if (on.length === 1) return v.length ? { v: 1, rate: v[0].rate, m7: v[0].m7, oi: v[0].oi, n: 1, venues: [v[0]], missing: [], at } : null;
   const w = v.filter((x) => x.oi);
-  if (v.length < 3 || w.length < 3) return null;
+  if (v.length < need || w.length < need) return null;
   const tot = w.reduce((a, x) => a + x.oi, 0), w7 = w.filter((x) => x.m7 != null), tot7 = w7.reduce((a, x) => a + x.oi, 0);
-  return { v: 1, rate: r4(w.reduce((a, x) => a + x.rate * x.oi, 0) / tot), m7: w7.length >= 3 ? r4(w7.reduce((a, x) => a + x.m7 * x.oi, 0) / tot7) : null, oi: tot, n: w.length, venues: v.sort((a, b) => (b.oi || 0) - (a.oi || 0)), missing: FAR_VENUES.filter((k) => !w.some((x) => x.k === k)), at: new Date(nowMs).toISOString() };
+  return { v: 1, rate: r4(w.reduce((a, x) => a + x.rate * x.oi, 0) / tot), m7: w7.length >= need ? r4(w7.reduce((a, x) => a + x.m7 * x.oi, 0) / tot7) : null, oi: tot, n: w.length, venues: v.sort((a, b) => (b.oi || 0) - (a.oi || 0)), missing: [], at };
 }
-async function fundingPart(old, nowMs) {
-  const rows = [];
-  for (const [k, fn] of Object.entries(VENUES)) {
+const keptOk = (old, on) => old && Array.isArray(old.venues) && old.venues.length && old.venues.every((x) => x && on.includes(x.k)) ? old : null;
+const fundingKept = (old, list = FUNDING_VENUES) => keptOk(old, venuesOn(list));
+async function fundingPart(old, nowMs, list = FUNDING_VENUES) {
+  const rows = [], on = venuesOn(list);
+  for (const { k, far } of list) {
+    if (far || !on.includes(k) || !VENUES[k]) continue;
     let x = null;
     try {
-      x = await fn(nowMs);
+      x = await VENUES[k](nowMs);
     } catch (_) {
     }
     if (sane(x)) rows.push({ k, ...x });
     else log("funding:", k, "did not answer");
   }
-  for (const x of await viaRelay().catch(() => [])) if (sane(x)) rows.push(x);
-  const f = fundingMix(rows, nowMs);
-  if (!f) {
-    log("funding: only", rows.length, "venue(s) — kept the last one");
-    return old || null;
+  if (list.some((x) => x.far && x.on)) {
+    for (const x of await viaRelay(on).catch(() => [])) if (sane(x)) rows.push(x);
   }
-  log("funding", f.rate, "%/8h ·", f.venues.map((x) => x.k + " " + x.rate).join(", "), "· without", f.missing.join(", ") || "—");
+  const f = fundingMix(rows, nowMs, on);
+  if (!f) {
+    log("funding:", rows.length, "of", on.length, "venue(s) answered — kept the last one");
+    return keptOk(old, on);
+  }
+  log("funding", f.rate, "%/8h ·", f.venues.map((x) => x.k + " " + x.rate).join(", "));
   return f;
 }
 async function main(dir, nowMs = Date.now()) {
@@ -339,8 +354,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   });
 }
 export {
+  DXY_DAYS,
   DXY_W,
   FAR_VENUES,
+  FUNDING_VENUES,
   HIST_FROM,
   MVRV_FROM,
   ZCHECK_MAX,
@@ -349,6 +366,7 @@ export {
   dxyFormula,
   dxyFrom,
   dxyPart,
+  fundingKept,
   fundingMix,
   fundingPart,
   main,

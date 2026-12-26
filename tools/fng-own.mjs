@@ -576,7 +576,8 @@ export async function main(dir, mode = 'daily', nowMs = Date.now(), { fetchFn = 
 }
 // the command's exit code: a refused repair, or a backfill that wrote nothing, FAILS the run (1); the daily step never does
 export const cliExit = (mode, r) => (mode === 'fixclose' && !(r && r.fixed)) || (mode === 'backfill' && !(r && r.index)) ? 1 : 0;
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const cliFile = globalThis.process?.argv?.[1];   // (the file named on the command line, when there is one)
+if (cliFile && import.meta.url === pathToFileURL(cliFile).href) {
   const [dir = 'out', mode = 'daily', day, value, force] = process.argv.slice(2), inp = dispatchInputs();
   if (!['daily', 'backfill', 'fixclose'].includes(mode)) { console.log('usage: node tools/fng-own.mjs <out> daily|backfill|fixclose [<YYYY-MM-DD> <price> [force]]'); process.exit(2); }
   const o = mode === 'fixclose' ? { day: day || inp.fixclose_day, value: value || inp.fixclose_value, force: force === 'force' || inp.fixclose_force === true || inp.fixclose_force === 'true' } : {};

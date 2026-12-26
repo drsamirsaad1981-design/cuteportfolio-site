@@ -9,7 +9,7 @@
 # What differs from the job the private repo ran, and why:
 #   · the logs of a public repo are public: every number the data steps print is masked (#) — CoinMarketCap's terms do not
 #     let its numbers be handed out apart from our product
-#   · the `prices` branch is this repo's own: only the public files are ever added (links, idmap, mvrv) — no deploy key, no mirror
+#   · the `prices` branch is this repo's own: only the public files are ever added (links, idmap, mvrv, mvrvline) — no deploy key, no mirror
 #   · no Telegram step: the bot sends the owner's alerts; the job only asks the Worker (GitHub's OIDC token, no secret)
 # A rollback: the private repo's prices.yml still answers workflow_dispatch; put JOB_HOME back and take this file out.
 name: Price history
@@ -122,8 +122,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf 'Public files of the Cute Portfolio price job — written by .github/workflows/prices.yml on main. Do not edit.\n' > README.md
           git add -f README.md
-          for f in links idmap mvrv; do if [ -f m/$f.json ]; then git add -f m/$f.json; fi; done
-          if git ls-files | grep -vE '^(README\.md|m/(links|idmap|mvrv)\.json)$' | grep -q .; then echo "::error::a file that is not public is tracked on the prices branch — nothing pushed"; exit 1; fi
+          for f in links idmap mvrv mvrvline; do if [ -f m/$f.json ]; then git add -f m/$f.json; fi; done
+          if git ls-files | grep -vE '^(README\.md|m/(links|idmap|mvrv|mvrvline)\.json)$' | grep -q .; then echo "::error::a file that is not public is tracked on the prices branch — nothing pushed"; exit 1; fi
           if git diff --cached --quiet; then echo "no change"; exit 0; fi
           if git rev-parse -q --verify HEAD >/dev/null; then git commit -q --amend -m "Prices $(date -u +%FT%H:%MZ)"; else git commit -q -m "Prices $(date -u +%FT%H:%MZ)"; fi
           git push -q -f origin prices

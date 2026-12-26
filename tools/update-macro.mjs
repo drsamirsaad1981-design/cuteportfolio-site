@@ -66,6 +66,29 @@ function mvrvSummary(days, { price = null, via = null, nowMs = Date.now() } = {}
   const hist = histOver(ds, get2, now);
   return { v: 1, ...hist ? { hist } : {}, day: iso(last), now: r4(now), price: price > 0 ? Math.round(price) : null, realized: price > 0 ? Math.round(price / now) : null, wk: back(7), mo: back(30), peaks, lows, over35: lastAt((v) => v >= 3.5), over3: lastAt((v) => v >= 3), under1: lastAt((v) => v < 1), src: "Bitview", ...via ? { via } : {}, at: new Date(nowMs).toISOString() };
 }
+const LINE_N = 180;
+function mvrvLine(days) {
+  const from = dn(HIST_FROM), ds = [...days.keys()].filter((d) => d >= from && days.get(d) > 0).sort((a, b) => a - b);
+  if (ds.length < 366) return null;
+  const v = (d) => days.get(d), last = ds[ds.length - 1], every = (ds.length - 2) / (LINE_N - 2), keep = new Set([ds[0], last, ds.reduce((x, y) => v(y) > v(x) ? y : x), ds.reduce((x, y) => v(y) < v(x) ? y : x)]);
+  const part = (k) => ds.slice(1 + Math.floor(k * every), 1 + Math.floor((k + 1) * every)).filter((d) => d !== last);
+  for (let k = 0, a = ds[0]; k < LINE_N - 2; k++) {
+    const next = part(k + 1), nx = next.length ? next : [last], mx = nx.reduce((s, d) => s + d, 0) / nx.length, my = nx.reduce((s, d) => s + v(d), 0) / nx.length;
+    let best = null, area = -1;
+    for (const d of part(k)) {
+      const s = Math.abs((a - mx) * (v(d) - v(a)) - (a - d) * (my - v(a)));
+      if (s > area) {
+        area = s;
+        best = d;
+      }
+    }
+    if (best != null) {
+      keep.add(best);
+      a = best;
+    }
+  }
+  return { v: 1, start: HIST_FROM, to: iso(last), src: "Bitview (Bitcoin Research Kit) · series mvrv/day1 · CC BY 4.0", p: [...keep].sort((a, b) => a - b).map((d) => [d - from, r4(v(d))]) };
+}
 const ZCHECK_MAX = 0.05;
 const zOk = (v) => v != null && v !== "" && isFinite(+v) && Math.abs(+v) < 1e3;
 function mvrvZSummary(days, { nowMs = Date.now() } = {}) {
@@ -208,6 +231,15 @@ async function mvrvPart(OUT, old, nowMs) {
     fs.writeFileSync(F, JSON.stringify({ v: 1, start: MVRV_FROM, src: "Bitview (Bitcoin Research Kit) · series mvrv/day1, mvrv_z/day1", cm: iso(cm), px, p, ...zm != null ? { z } : {} }));
   };
   if (changed) write(kz);
+  try {
+    const L = mvrvLine(days), LF = path.join(OUT, "mvrvline.json"), txt = L && JSON.stringify(L);
+    if (txt && !(fs.existsSync(LF) && fs.readFileSync(LF, "utf8") === txt)) {
+      fs.writeFileSync(LF, txt);
+      log("mvrv line:", L.p.length, "points to", L.to);
+    }
+  } catch (e) {
+    log("mvrv line: not written —", e && e.message);
+  }
   const budget = +process.env.MVRVZ_BUDGET_MS || Z_BUDGET_MS;
   let timer;
   const Z = await Promise.race([zPart(kz, from, want, Date.now() + budget).catch((e) => {
@@ -359,6 +391,7 @@ export {
   FAR_VENUES,
   FUNDING_VENUES,
   HIST_FROM,
+  LINE_N,
   MVRV_FROM,
   ZCHECK_MAX,
   Z_BUDGET_MS,
@@ -370,6 +403,7 @@ export {
   fundingMix,
   fundingPart,
   main,
+  mvrvLine,
   mvrvPart,
   mvrvSummary,
   mvrvZSummary,

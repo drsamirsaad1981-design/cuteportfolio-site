@@ -72,6 +72,32 @@ function xaValues(f) {
   const oz = (k) => +u[k] > 0 ? 1 / +u[k] : null;
   return { day: f.date, gold: oz("xau"), silver: oz("xag"), platinum: oz("xpt"), palladium: oz("xpd"), EGP: +u.egp > 0 ? +u.egp : null, SAR: +u.sar > 0 ? +u.sar : null, EUR: +u.eur > 0 ? +u.eur : null, JPY: +u.jpy > 0 ? +u.jpy : null, GBP: +u.gbp > 0 ? +u.gbp : null, CAD: +u.cad > 0 ? +u.cad : null, SEK: +u.sek > 0 ? +u.sek : null, CHF: +u.chf > 0 ? +u.chf : null };
 }
+const FRANK = process.env.FRANK_API || "https://api.frankfurter.dev/v2";
+async function frankRates(from) {
+  const r = await getJson(`${FRANK}/rates?base=USD&quotes=EGP,SAR&from=${from}`, { tries: 1, ms: 15e3 });
+  if (!r.ok || !Array.isArray(r.j)) return null;
+  const out = { EGP: new Map(), SAR: new Map() };
+  for (const x of r.j) if (x && x.base === "USD" && out[x.quote] && /^\d{4}-\d\d-\d\d$/.test(x.date) && typeof x.rate === "number" && x.rate > 0 && isFinite(x.rate)) out[x.quote].set(x.date, x.rate);
+  return out.EGP.size ? out : null;
+}
+const SAR_PEG = 3.75, FX_ASK = 6 * 36e5, FX_OLD = 48 * 36e5, FX_JUMP = 0.05;
+const near = (a, b, k) => Math.abs(a / b - 1) <= k;
+function fxOne(c, { f = null, xa = null, was = null, nowMs = Date.now() } = {}) {
+  const today = isoDay(nowMs), last = f && f.size ? [...f].filter((x) => x[0] <= today).sort((a, b) => a[0] < b[0] ? -1 : 1).pop() : null;
+  const heard = !!(was && was.rate > 0) && nowMs - Date.parse(was.seen || was.at || 0) < FX_OLD;
+  if (c === "SAR") {
+    const off = (v) => !near(v, SAR_PEG, 0.01);
+    if (last) return off(last[1]) ? { rate: last[1], day: last[0], days: f, src: "Frankfurter" } : { rate: SAR_PEG, day: today, days: new Map([...f].map(([d, v]) => [d, off(v) ? v : SAR_PEG])), src: "peg" };
+    if (xa && !heard && off(xa.rate)) return { rate: xa.rate, day: xa.day, days: new Map(), src: "exchange-api" };
+    if (was && was.rate > 0 && off(was.rate) && (heard || !xa)) return null;
+    return { rate: SAR_PEG, day: today, days: new Map(), src: "peg" };
+  }
+  if (last && !(nowMs - Date.parse(last[0] + "T00:00:00Z") > 7 * DAY)) {
+    if (heard && !near(last[1], was.rate, FX_JUMP) && !(xa && near(xa.rate, last[1], FX_JUMP))) return null;
+    return { rate: last[1], day: last[0], days: f, src: "Frankfurter" };
+  }
+  return xa && !heard ? { rate: xa.rate, day: xa.day, days: new Map(), src: "exchange-api" } : null;
+}
 async function ecbRates(from) {
   const r = await getJson(`${ECB}/D.USD+JPY+GBP+CAD+SEK+CHF.EUR.SP00.A?startPeriod=${from}&format=csvdata`, { text: true });
   if (!r.ok || typeof r.j !== "string") return null;
@@ -107,6 +133,10 @@ async function metalHistory(key, sym, range = "1M") {
 }
 export {
   ECB,
+  FRANK,
+  FX_ASK,
+  FX_JUMP,
+  FX_OLD,
   MC,
   MC_CREDIT,
   MC_EVERY,
@@ -114,9 +144,12 @@ export {
   MC_MONTH,
   MC_SYM,
   METALS_FIX,
+  SAR_PEG,
   STEEL_MAX,
   XA_HOSTS,
   ecbRates,
+  frankRates,
+  fxOne,
   isoDay,
   keptMetals,
   mcGap,

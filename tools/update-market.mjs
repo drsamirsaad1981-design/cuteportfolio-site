@@ -352,16 +352,32 @@ async function main() {
     if (kept.reset) log("metals: the steel fix (" + SP.METALS_FIX + ") — steel's saved price and days dropped");
     if (!snap.parts.mc && P0.mc) snap.parts.mc = P0.mc;
     if (!snap.parts.mcTry && P0.mcTry) snap.parts.mcTry = P0.mcTry;
-    const xaNow = SP.xaValues(await SP.xaLatest(nowMs2));
-    if (!xaNow) log("metals: exchange-api did not answer");
     const daysOf = (e, k) => new Map(e && Array.isArray(e.days) ? e.days.filter((x) => Array.isArray(x) && SP.metalOk(k, x[1])) : []);
-    const XAK = ["gold", "silver", "platinum", "palladium", "EGP", "SAR"], keep = {};
+    const XAK = ["gold", "silver", "platinum", "palladium"], keep = {}, own = {};
     const MCK = Object.keys(SP.MC_SYM).filter((k) => !XAK.includes(k));
-    for (const k of XAK) keep[k] = daysOf(k.length === 3 ? oldFx[k] : oldM.find((x) => x.k === k), k);
-    for (const k of MCK) keep[k] = daysOf(oldM.find((x) => x.k === k), k);
-    if (xaNow && xaNow.day < today) {
-      for (const k of XAK) if (xaNow[k] > 0 && !keep[k].has(xaNow.day)) keep[k].set(xaNow.day, xaNow[k]);
+    for (const k of XAK) {
+      const e = oldM.find((x) => x.k === k);
+      keep[k] = daysOf(e, k);
+      if (e && e.own) own[k] = e.own;
     }
+    for (const k of MCK) keep[k] = daysOf(oldM.find((x) => x.k === k), k);
+    const fxTry = P0.fxAsk ? Date.parse(P0.fxAsk) : 0, fxDue = !(nowMs2 - fxTry < SP.FX_ASK), fr = fxDue ? await SP.frankRates(dayOf(nowMs2 - 40 * DAY)) : null;
+    if (fxDue) {
+      snap.parts.fxAsk = fr ? now : new Date(nowMs2 - SP.FX_ASK + 36e5).toISOString();
+      log("fx: Frankfurter", fr ? fr.EGP.size + " day(s)" : "did not answer");
+    } else snap.parts.fxAsk = P0.fxAsk;
+    const fxFirst = (c) => SP.fxOne(c, { f: fr && fr[c], was: oldFx[c], nowMs: nowMs2 }), egpOld = !(oldFx.EGP && nowMs2 - Date.parse(oldFx.EGP.seen || oldFx.EGP.at || 0) < SP.FX_OLD);
+    const mcLive = (k) => !!(mc && mc.by && mc.by[k]) || oldM.some((x) => x.k === k && x.src === "MetalCharts" && nowMs2 - Date.parse(x.at || 0) < 12 * 36e5);
+    const needXa = XAK.some((k) => !mcLive(k) || !keep[k].has(dayOf(nowMs2 - DAY))) || (fr ? !fxFirst("EGP") : egpOld);
+    const xaNow = needXa ? SP.xaValues(await SP.xaLatest(nowMs2)) : null;
+    if (needXa && !xaNow) log("metals: exchange-api did not answer");
+    const xaSet = (k, d, v) => {
+      if (!(v > 0) || keep[k].has(d)) return false;
+      keep[k].set(d, v);
+      if (own[k] && d >= own[k]) own[k] = dayOf(Date.parse(d) + DAY);
+      return true;
+    };
+    if (xaNow && xaNow.day < today) for (const k of XAK) xaSet(k, xaNow.day, xaNow[k]);
     const want = [];
     for (let i = 31; i >= 1; i--) {
       const d = dayOf(nowMs2 - i * DAY);
@@ -373,7 +389,7 @@ async function main() {
         const v = SP.xaValues(await SP.xaDay(d));
         if (!v) continue;
         got++;
-        for (const k of XAK) if (v[k] > 0 && !keep[k].has(v.day)) keep[k].set(v.day, v[k]);
+        for (const k of XAK) xaSet(k, v.day, v[k]);
       }
       log("metals: exchange-api, the daily closes of", got, "of", want.length, "day(s) filled");
     }
@@ -398,7 +414,7 @@ async function main() {
         miss = 0;
         got++;
         delete tried2[d];
-        for (const k of LONG) if (v[k] > 0 && !keep[k].has(v.day)) keep[k].set(v.day, v[k]);
+        for (const k of LONG) xaSet(k, v.day, v[k]);
         if (v.day !== d && LONG.some((k) => !keep[k].has(d))) tried2[d] = now;
       }
       if (Object.keys(tried2).length) snap.xaTried = tried2;
@@ -414,6 +430,7 @@ async function main() {
       let due = MCK.filter((k) => keep[k].size < 8 && !(hTry[k] && nowMs2 - Date.parse(hTry[k]) < DAY) && !(k === "steel" && refill && !steelLive));
       if (steelDue && !due.includes("steel")) due.push("steel");
       due = due.sort((a, b) => refill ? (b === "steel") - (a === "steel") : 0).slice(0, 2);
+      if (!due.length && mcUse.n < 100) due = XAK.filter((k) => !own[k] && !(hTry[k] && nowMs2 - Date.parse(hTry[k]) < DAY)).slice(0, 2);
       for (const k of due) {
         const h = await SP.metalHistory(process.env.METALCHARTS_KEY, SP.MC_SYM[k]);
         hTry[k] = now;
@@ -422,7 +439,12 @@ async function main() {
           tried = now;
           log("metals: the steel fix — its month asked from MetalCharts' history");
         }
-        if (h instanceof Map) {
+        if (h instanceof Map && XAK.includes(k)) {
+          const ds = [...h].filter((x) => x[0] < today && SP.metalOk(k, x[1]));
+          for (const [d, v] of ds) keep[k].set(d, v);
+          if (ds.length) own[k] = ds.map((x) => x[0]).sort()[0];
+          log("metals: MetalCharts history,", k, ds.length, "day(s), its own from", own[k]);
+        } else if (h instanceof Map) {
           let n = 0;
           for (const [d, v] of h) if (d < today && !keep[k].has(d) && SP.metalOk(k, v)) {
             keep[k].set(d, v);
@@ -452,11 +474,12 @@ async function main() {
       if (fresh) live = { price: fresh.price, at: fresh.at || now, src: "MetalCharts", mcCh: fresh.ch24 };
       else if (was && was.src === "MetalCharts" && SP.metalOk(k, was.price) && (MCK.includes(k) || nowMs2 - Date.parse(was.at || 0) < 12 * 36e5)) live = { price: was.price, at: was.at, src: "MetalCharts", mcCh: was.ch24 != null && dayOf(Date.parse(was.at || 0)) === today ? was.ch24 : null };
       else if (xaNow && xaNow[k] > 0) live = { price: xaNow[k], at: xaNow.day + "T00:00:00.000Z", src: "exchange-api", mcCh: null };
+      if (live && live.src === "exchange-api" && own[k]) own[k] = dayOf(nowMs2 + DAY);
       if (!live) {
         if (was && (!(was.price > 0) || SP.metalOk(k, was.price))) metals.push(was);
         continue;
       }
-      metals.push({ k, sym, unit, ...finish(keep[k], r7(live.price), live.mcCh, LONG.includes(k) ? DK_LONG : DK), at: live.at, src: live.src, ...hTry[k] ? { hTry: hTry[k] } : {} });
+      metals.push({ k, sym, unit, ...finish(keep[k], r7(live.price), live.mcCh, LONG.includes(k) ? DK_LONG : DK), at: live.at, src: live.src, ...hTry[k] ? { hTry: hTry[k] } : {}, ...own[k] ? { own: own[k] } : {} });
     }
     snap.metalsFix = SP.METALS_FIX;
     if (metals.length) {
@@ -470,9 +493,14 @@ async function main() {
     }
     const fx = {};
     for (const c of ["EGP", "SAR"]) {
-      if (xaNow && xaNow[c] > 0) {
-        const f = finish(keep[c], r7(xaNow[c]), null);
-        fx[c] = { rate: f.price, prev: f.prev, ch24: f.ch24, ch7: f.ch7, spark: f.spark, days: f.days, at: xaNow.day + "T00:00:00.000Z", src: "exchange-api" };
+      const xa = xaNow && xaNow[c] > 0 ? { day: xaNow.day, rate: xaNow[c] } : null;
+      const v = c === "SAR" && !fr && !xa && oldFx.SAR && /^(peg|Frankfurter)$/.test(oldFx.SAR.src) && !(nowMs2 - Date.parse(oldFx.SAR.at || 0) >= DAY) ? null : SP.fxOne(c, { f: fr && fr[c], xa, was: oldFx[c], nowMs: nowMs2 });
+      if (v) {
+        const days = daysOf(oldFx[c], c);
+        for (const [d, x] of v.days) days.set(d, x);
+        if (v.src === "peg" && !(oldFx[c] && oldFx[c].seen)) for (const d of days.keys()) days.set(d, SP.SAR_PEG);
+        const f = finish(days, r7(v.rate), null);
+        fx[c] = { rate: f.price, prev: f.prev, ch24: f.ch24, ch7: f.ch7, spark: f.spark, days: f.days, at: v.day + "T00:00:00.000Z", src: v.src, ...fr && fr[c].size && v.src !== "exchange-api" ? { seen: now } : oldFx[c] && oldFx[c].seen ? { seen: oldFx[c].seen } : {} };
       } else if (oldFx[c]) fx[c] = oldFx[c];
     }
     if (Object.keys(fx).length) {

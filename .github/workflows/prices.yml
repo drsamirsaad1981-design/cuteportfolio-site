@@ -147,6 +147,39 @@ jobs:
         if: ${{ !cancelled() }}   # (a failed step before it never skips the owner's alerts)
         continue-on-error: true
         run: node tools/snap-sync.mjs alerts
+      # 🗄 our own daily closes (tools/own-closes.mjs), silent: after Save and the alerts, so it can never delay them. A folder and an
+      # encrypted cache of its own, never on the branch; the Worker keeps the files for good. The cache is written only when one changed.
+      - name: Own daily closes — their kept copy
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ownstate.enc
+          key: ownstate-${{ github.run_id }}
+          restore-keys: ownstate-
+      - name: Own daily closes
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          SNAP_CACHE_KEY: ${{ secrets.SNAP_CACHE_KEY }}
+        run: |
+          if [ -f ownstate.enc ] && [ -n "$SNAP_CACHE_KEY" ]; then openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SNAP_CACHE_KEY -in ownstate.enc | tar -xz || echo "the kept closes could not be opened"; fi
+          rm -f ownstate.enc; mkdir -p own-closes
+          sum() { cat own-closes/*.json 2>/dev/null | sha256sum || true; }   # (no file yet: pipefail must not end the step)
+          before=$(sum)
+          if node tools/snap-sync.mjs pull-own own-closes; then   # (a kept year in doubt → nothing is added on top of it this run)
+            node tools/own-closes.mjs own-closes 2>&1 | sed -E "$MASK" || true
+            node tools/snap-sync.mjs push-own own-closes || true
+          fi
+          if [ -n "$SNAP_CACHE_KEY" ] && [ "$before" != "$(sum)" ]; then tar -cz own-closes | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SNAP_CACHE_KEY -out ownstate.enc; fi
+      - name: …in their cache
+        if: ${{ !cancelled() && hashFiles('ownstate.enc') != '' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ownstate.enc
+          key: ownstate-${{ github.run_id }}-${{ github.run_attempt }}
       # 🦎 PHASE 1 of the CoinGecko move — a SHADOW beside the live job, for a few days of comparing. It runs LAST, after the live
       # state is kept and the alerts are asked, so it can never delay them: CoinGecko's lists go to out-shadow/ (never out/, never
       # the prices branch), are compared with this run's CoinMarketCap snapshot, and are kept in the Worker under private names

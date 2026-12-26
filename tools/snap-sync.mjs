@@ -1,3 +1,4 @@
+import { ownYear, ownOk } from "./own-shape.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -204,6 +205,66 @@ async function pushDaily(dir, files = DAILY, { token, fetchFn = fetch, log = con
   }
   return sent;
 }
+const ownFile = (f) => ownYear(f) != null, ownWhole = (f, t) => {
+  try {
+    return ownOk(f, JSON.parse(t));
+  } catch (_) {
+    return false;
+  }
+};
+async function pullOwn(dir, { token, fetchFn = fetch, log = console.log, year = (new Date()).getUTCFullYear() } = {}) {
+  let n = 0, doubt = false;
+  fs.mkdirSync(dir, { recursive: true });
+  for (let y = 2020; y <= year; y++) {
+    const f = `own-${y}.json`, p = path.join(dir, f);
+    if (fs.existsSync(p)) {
+      if (ownWhole(f, fs.readFileSync(p, "utf8"))) continue;
+      fs.rmSync(p);
+    }
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${f}`, { headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(2e4) }), t = r.ok ? await r.text() : "";
+      if (ownWhole(f, t)) {
+        fs.writeFileSync(p + ".tmp", t);
+        fs.renameSync(p + ".tmp", p);
+        n++;
+      } else if (r.status !== 404) doubt = true;
+      log(`pull ${f}: ${r.status}`);
+    } catch (e) {
+      doubt = true;
+      log(`pull ${f}: ${String(e && e.message).slice(0, 80)}`);
+    }
+  }
+  return doubt ? -1 : n;
+}
+async function pushOwn(dir, { token, fetchFn = fetch, log = console.log } = {}) {
+  const S = path.join(dir, "pushed.json");
+  let kept = {}, all = true;
+  try {
+    kept = JSON.parse(fs.readFileSync(S, "utf8")) || {};
+  } catch (_) {
+  }
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(ownFile).sort() : []) {
+    const p = path.join(dir, f), body = fs.readFileSync(p, "utf8"), h = crypto.createHash("sha256").update(body).digest("hex");
+    if (kept[f] === h) continue;
+    try {
+      const r = await fetchFn(`${WORKER}/prices/m/${f}`, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body, signal: AbortSignal.timeout(2e4) });
+      log(`push ${f}: ${r.status}`);
+      if (r.ok) {
+        kept[f] = h;
+        continue;
+      }
+      all = false;
+      delete kept[f];
+      if (r.status === 409) for (const g of fs.readdirSync(dir).filter(ownFile)) fs.rmSync(path.join(dir, g));
+    } catch (e) {
+      all = false;
+      log(`push ${f}: ${String(e && e.message).slice(0, 80)}`);
+    }
+    break;
+  }
+  if (fs.existsSync(dir)) fs.writeFileSync(S, JSON.stringify(kept));
+  return all;
+}
 async function alerts({ token, fetchFn = fetch, log = console.log } = {}) {
   try {
     const r = await fetchFn(`${WORKER}/alerts/run`, { method: "POST", headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(9e4) });
@@ -233,6 +294,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const token = await oidc();
     if (mode === "alerts") process.exit(await alerts({ token }) === "no" ? 3 : 0);
+    if (mode === "pull-own") process.exit(await pullOwn(dir, { token }) < 0 ? 1 : 0);
+    if (mode === "push-own") process.exit(await pushOwn(dir, { token }) ? 0 : 1);
     if (mode === "push-shadow") {
       await pushShadow(dir, { token });
       process.exit(0);
@@ -267,9 +330,11 @@ export {
   bundleP,
   oidc,
   pull,
+  pullOwn,
   pullP,
   push,
   pushDaily,
+  pushOwn,
   pushP,
   pushShadow,
   storeBetter

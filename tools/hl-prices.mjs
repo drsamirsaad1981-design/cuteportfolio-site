@@ -19,7 +19,9 @@ USELESS:useless-3 USUAL:usual VIRTUAL:virtual-protocol VVV:venice-token W:wormho
 WLD:worldcoin-wld WLFI:world-liberty-financial XLM:stellar XMR:monero XPL:plasma XRP:ripple XTEN:extended-2
 YGG:yield-guild-games ZEC:zcash ZEN:zencash ZETA:zetachain ZK:zksync ZORA:zora ZRO:layerzero kBONK:bonk kFLOKI:floki
 kLUNC:terra-luna kNEIRO:neiro-3 kPEPE:pepe kSHIB:shiba-inu`;
-const HL_IDS = new Map(RAW.trim().split(/\s+/).map((x) => x.split(":")));
+const hip3 = (name) => String(name || "").includes(":");
+const idsOf = (raw) => new Map(raw.trim().split(/\s+/).map((x) => x.split(":")).filter((a) => a.length === 2));
+const HL_IDS = idsOf(RAW);
 function unitOf(name) {
   const n = String(name || ""), m = /^(1000000|1000|1M)(?=[A-Z])(.+)$/.exec(n) || /^(k)(?=[A-Z]{2,})(.+)$/.exec(n);
   return m ? { base: m[2], mult: m[1] === "1000000" || m[1] === "1M" ? 1e6 : 1e3 } : { base: n, mult: 1 };
@@ -27,7 +29,7 @@ function unitOf(name) {
 function hlPrices(answer) {
   const out = new Map(), [meta, ctx] = Array.isArray(answer) ? answer : [], uni = meta && meta.universe || [];
   uni.forEach((u, i) => {
-    const id = u && !u.isDelisted && HL_IDS.get(u.name), px = ctx && ctx[i] && ctx[i].oraclePx;
+    const id = u && !u.isDelisted && !hip3(u.name) && HL_IDS.get(u.name), px = ctx && ctx[i] && ctx[i].oraclePx;
     if (!id || px == null || px === "") return;
     const p = +px / unitOf(u.name).mult;
     if (p > 0 && isFinite(p) && !out.has(id)) out.set(id, p);
@@ -36,6 +38,8 @@ function hlPrices(answer) {
 }
 export {
   HL_IDS,
+  hip3,
   hlPrices,
+  idsOf,
   unitOf
 };

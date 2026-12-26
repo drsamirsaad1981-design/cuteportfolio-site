@@ -67,9 +67,7 @@ function mvrvSummary(days, { price = null, via = null, nowMs = Date.now() } = {}
   return { v: 1, ...hist ? { hist } : {}, day: iso(last), now: r4(now), price: price > 0 ? Math.round(price) : null, realized: price > 0 ? Math.round(price / now) : null, wk: back(7), mo: back(30), peaks, lows, over35: lastAt((v) => v >= 3.5), over3: lastAt((v) => v >= 3), under1: lastAt((v) => v < 1), src: "Bitview", ...via ? { via } : {}, at: new Date(nowMs).toISOString() };
 }
 const LINE_N = 180;
-function mvrvLine(days) {
-  const from = dn(HIST_FROM), ds = [...days.keys()].filter((d) => d >= from && days.get(d) > 0).sort((a, b) => a - b);
-  if (ds.length < 366) return null;
+function thin(days, ds) {
   const v = (d) => days.get(d), last = ds[ds.length - 1], every = (ds.length - 2) / (LINE_N - 2), keep = new Set([ds[0], last, ds.reduce((x, y) => v(y) > v(x) ? y : x), ds.reduce((x, y) => v(y) < v(x) ? y : x)]);
   const part = (k) => ds.slice(1 + Math.floor(k * every), 1 + Math.floor((k + 1) * every)).filter((d) => d !== last);
   for (let k = 0, a = ds[0]; k < LINE_N - 2; k++) {
@@ -87,7 +85,22 @@ function mvrvLine(days) {
       a = best;
     }
   }
-  return { v: 1, start: HIST_FROM, to: iso(last), src: "Bitview (Bitcoin Research Kit) · series mvrv/day1 · CC BY 4.0", p: [...keep].sort((a, b) => a - b).map((d) => [d - from, r4(v(d))]) };
+  return [...keep].sort((a, b) => a - b);
+}
+function mvrvLine(days) {
+  const from = dn(HIST_FROM), ds = [...days.keys()].filter((d) => d >= from && days.get(d) > 0).sort((a, b) => a - b);
+  if (ds.length < 366) return null;
+  return { v: 1, start: HIST_FROM, to: iso(ds[ds.length - 1]), src: "Bitview (Bitcoin Research Kit) · series mvrv/day1 · CC BY 4.0", p: thin(days, ds).map((d) => [d - from, r4(days.get(d))]) };
+}
+function fundLine(h) {
+  if (!h || !Array.isArray(h.p) || !Array.isArray(h.k) || h.k.length !== h.p.length || !/^\d{4}-\d\d-\d\d$/.test(h.start || "") || h.k.some((k) => k !== "H" && k !== "")) return null;
+  const from = dn(h.start), days = new Map();
+  h.p.forEach((v, i) => {
+    if (h.k[i] === "H" && typeof v === "number" && isFinite(v)) days.set(from + i, v);
+  });
+  const ds = [...days.keys()].sort((a, b) => a - b);
+  if (ds.length < 366) return null;
+  return { v: 1, start: iso(ds[0]), to: iso(ds[ds.length - 1]), src: "Hyperliquid · BTC funding, a day's mean, % per 8 hours", p: thin(days, ds).map((d) => [d - ds[0], +days.get(d).toFixed(5)]) };
 }
 const ZCHECK_MAX = 0.05;
 const zOk = (v) => v != null && v !== "" && isFinite(+v) && Math.abs(+v) < 1e3;
@@ -374,6 +387,15 @@ async function main(dir, nowMs = Date.now()) {
       if (old[k]) out[k] = old[k];
     }
   }
+  try {
+    const L = fundLine(readJson(path.join(OUT, "fundhist.json"))), LF = path.join(OUT, "fundline.json"), txt = L && JSON.stringify(L);
+    if (txt && !(fs.existsSync(LF) && fs.readFileSync(LF, "utf8") === txt)) {
+      fs.writeFileSync(LF, txt);
+      log("funding line:", L.p.length, "points to", L.to);
+    }
+  } catch (e) {
+    log("funding line: not written —", e && e.message);
+  }
   fs.writeFileSync(F, JSON.stringify(out));
   const m = C.mvrvRead(out.mvrv, nowMs);
   log("written ·", m ? `MVRV ${m.v} (${m.day}${m.via ? ", via " + m.via : ""})` : "no MVRV", "·", out.dxy ? "DXY " + out.dxy.price : "no DXY", "·", out.funding ? "funding " + out.funding.rate : "no funding");
@@ -399,6 +421,7 @@ export {
   dxyFormula,
   dxyFrom,
   dxyPart,
+  fundLine,
   fundingKept,
   fundingMix,
   fundingPart,

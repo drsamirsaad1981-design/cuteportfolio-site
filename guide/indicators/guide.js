@@ -2,6 +2,21 @@
   var d = document, L = d.documentElement.lang === 'ar' ? 'ar' : 'en', Z = {"ar": ["خوف شديد", "خوف", "محايد", "طمع", "طمع شديد"], "en": ["Extreme Fear", "Fear", "Neutral", "Greed", "Extreme Greed"]}[L], LV = {"ar": ["موسم البيتكوين", "يميل للبيتكوين", "يميل للعملات البديلة", "موسم العملات البديلة"], "en": ["Bitcoin Season", "Leaning Bitcoin", "Leaning Altcoins", "Altcoin Season"]}[L], RG = {"ar": ["تحت −20%", "بين −5% و−20%", "فوق −5%"], "en": ["below −20%", "between −5% and −20%", "above −5%"]}[L], PO = {"ar": ["لا منشور", "منشور"], "en": ["No post", "A post"]}[L], KEY = 'cp-guide-tab';
   var all = function (q, e) { return [].slice.call((e || d).querySelectorAll(q)); }, M = '\u2212';
   d.documentElement.classList.add('jsx');
+  // opened inside the app (samsam-hints.js → CPGuideSheet): the app's own bar has the way back, so the page's links out of the
+  // guide's head go; the guide's pages replace each other (one Back closes the sheet), and an app page opens in the app itself
+  var P = null; try { if (parent !== window && parent.CPGuideSheet) P = parent.CPGuideSheet; } catch (_) {}
+  if (P) {
+    d.documentElement.classList.add('inapp');
+    d.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href]'); if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (a.origin !== location.origin) { a.target = '_blank'; a.rel = 'noopener'; return; }
+      e.preventDefault();
+      if (/\/guide\/indicators\//.test(a.pathname)) location.replace(a.href);
+      else if (/\/(welcome|guide|links)\//.test(a.pathname)) window.open(a.href, '_blank', 'noopener');
+      else P.go(a.href);
+    });
+    d.addEventListener('keydown', function (e) { if (e.key === 'Escape') P.close(); });
+  }
   // the two tabs: the choice holds for every section and page
   function tab(i, keep) {
     all('[role=tab]').forEach(function (b) { var k = +b.id.slice(-1), on = k === i; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; var p = d.getElementById(b.getAttribute('aria-controls')); p.classList.toggle('open', on); p.classList.toggle('off', !on); });

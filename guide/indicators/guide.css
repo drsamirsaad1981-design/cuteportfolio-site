@@ -19,6 +19,7 @@ h2{font-size:32px;line-height:1.3;margin:16px 0 0;text-wrap:balance;scroll-margi
 .fam{font-size:16px;font-weight:600;color:var(--lk);margin:12px 0 0}.fam+section h2{margin-top:0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .hd{font-weight:600;margin-bottom:20px}.q:has(+.hd){margin-bottom:8px}
 .crumb a{min-height:44px;display:inline-flex;align-items:center}
+.inapp .brand,.inapp .crumb .out{display:none}.inapp header{justify-content:flex-end}
 h1{font-size:32px;line-height:1.3;margin:16px 0 0;text-wrap:balance}
 .q{font-size:18px;color:var(--mut);margin:4px 0 20px}
 h3{font-size:18px;line-height:1.5;margin:28px 0 4px}

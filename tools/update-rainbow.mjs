@@ -5,8 +5,8 @@ import { bvFinal, bvUrl, bvLastFinal, recordRevisions, extendCloses, releasedCou
 const DAY = 864e5, FROM = C.rainbowDay(C.RAINBOW_FROM), CUT = C.rainbowDay("2017-08-17");
 const REF = { a: -16.2511, b: 5.6129, n: 5930, to: "2026-11-11" };
 const TOP_YEARS = [2011, 2013, 2017, 2021, 2025];
-const HALVINGS = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20"].map(C.rainbowDay);
-const GEN = 3;
+const HALVINGS = C.BTC_HALVINGS.map(C.rainbowDay);
+const GEN = 4;
 const HIST_FROM = C.rainbowDay("2012-01-01");
 const r6 = (v) => +(+v).toPrecision(6), log = (...a) => console.log((new Date()).toISOString().slice(11, 19), "[rainbow]", ...a);
 const BV = process.env.BV_API || "https://bitview.space";
@@ -85,8 +85,9 @@ function build(series, old, nowMs = Date.now(), cl = null) {
     const hist = { from: "2012-01-01", days: H.length, under: +(H.filter((x) => x[1] < end[1]).length / H.length * 100).toFixed(1), lo: [+lo[1].toFixed(1), C.rainbowIso(lo[0])], hi: [+hi[1].toFixed(1), C.rainbowIso(hi[0])] };
     return { day: C.rainbowIso(end[0]), ratio: +end[1].toFixed(2), d111: r6(end[2]), d350x2: r6(end[3]), peaks: pk, crosses, hist };
   })();
+  const px = (x) => x && [C.rainbowIso(x[0]), r6(x[1]), ...x.slice(2)], cycles = C.btcCycles(rows, HALVINGS).map((c) => ({ n: c.n, h: px(c.h), hi: px(c.hi), lo: px(c.lo), ...c.mx ? { mx: px(c.mx) } : {} }));
   const weekly = rows.filter(([d]) => (d + 4) % 7 === 0 || d === last).map(([d, p]) => [d, r6(p)]);
-  return { v: 1, gen: GEN, updated: new Date(nowMs).toISOString(), src: cl && cl.src !== "bitview" ? SRC_MIXED : SRC, fit, closes: rows.slice(-14).map(([d, p]) => [C.rainbowIso(d), r6(p)]), held: { band: held.band, since: C.rainbowIso(days[held.i]) }, moves: { y1: moves.filter((m) => C.rainbowDay(m[0]) > last - 365).length, last: moves.slice(-6) }, years: [...years.values()], peaks, w200, pi, tops: TOP_YEARS.filter((y) => top.has(y)).map((y) => {
+  return { v: 1, gen: GEN, updated: new Date(nowMs).toISOString(), src: cl && cl.src !== "bitview" ? SRC_MIXED : SRC, fit, closes: rows.slice(-14).map(([d, p]) => [C.rainbowIso(d), r6(p)]), held: { band: held.band, since: C.rainbowIso(days[held.i]) }, moves: { y1: moves.filter((m) => C.rainbowDay(m[0]) > last - 365).length, last: moves.slice(-6) }, years: [...years.values()], peaks, w200, pi, cycles, tops: TOP_YEARS.filter((y) => top.has(y)).map((y) => {
     const t = top.get(y);
     return [t[0], t[1], r6(t[2]), t[3]];
   }), weekly, ...cl ? { cl } : {} };

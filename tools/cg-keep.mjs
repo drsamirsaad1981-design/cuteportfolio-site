@@ -1,4 +1,4 @@
-const CG_KEEP_MS = 864e5;
+const CG_KEEP_MS = 864e5 - 15 * 6e4;
 const CG_PARTS = { top: "top", stocks: "stocks", global: "dom", sectors: "sectors", stocksTot: null, fng: "fng" };
 const empty = (v) => v == null || Array.isArray(v) && !v.length;
 const srcOf = (v) => {

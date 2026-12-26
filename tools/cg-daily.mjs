@@ -7,7 +7,7 @@ import { CG_TOP_N } from "./cg-size.mjs";
 import { VOL_FILE, VOL_START, volStep } from "./btc-vol.mjs";
 import { stablesPlace, altPlace } from "./pillars.mjs";
 import { seasonLabel } from "../samsam-core.js";
-const DAILY_TTL = 87300, DUE_MIN = 30, LATE_H = 3;
+const DAILY_TTL = 86400, DUE_MIN = 30, LATE_H = 3;
 const FAST_TRIES = 4, RETRY_GAP = 55 * 6e4, END_H = 23, DAY_CALLS = 3e3 + 4 * Math.max(0, CG_TOP_N - 500);
 const ROUNDS_MIN = [30, 750], ROUND_CALLS = DAY_CALLS / ROUNDS_MIN.length;
 const CLOSE_MIN = 0.95, CLOSE_ASKED = 0.9, CLOSE_MAIN = 500, CLOSE_TAIL = 0.75;

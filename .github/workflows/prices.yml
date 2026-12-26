@@ -94,7 +94,7 @@ jobs:
           CMC_API_KEY: ${{ secrets.CMC_API_KEY }}
       # 🦎 CoinGecko, twice a UTC day (rounds from 00:30 and 12:30): Altcoin Season, the stablecoin supply, bStocks' 30 days and the
       # 00:00 close — worked out from scratch into out-cgd/ (never out/, never the kept state, never the branch) and handed to the
-      # Worker, which keeps each file 24 h 15 min. Only the marker (the day and each part's outcome — no number) is kept.
+      # Worker, which keeps each file 24 h. Only the marker (the day and each part's outcome — no number) is kept.
       - name: CoinGecko daily
         if: env.MARKET_SRC == 'cg'
         run: node tools/cg-daily.mjs out out-cgd 2>&1 | sed -E "$MASK"

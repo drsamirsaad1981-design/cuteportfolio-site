@@ -134,26 +134,43 @@ async function tronCall(D, addr, sel, param = "", key = "") {
     return pick(await D.post("https://" + TRON_BACKUP + "/wallet/triggerconstantcontract", body, key ? { "TRON-PRO-API-KEY": key } : {}));
   }
 }
-async function solCall(D, method, params) {
-  let j = await D.post("https://" + HOSTS.solana, { jsonrpc: "2.0", id: 1, method, params });
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+const b58 = (t) => {
+  let n = 0n;
+  for (const c of String(t)) {
+    const d = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".indexOf(c);
+    if (d < 0) throw new Error("not base58");
+    n = n * 58n + BigInt(d);
+  }
+  return n.toString(16).padStart(64, "0");
+};
+async function solAccount(D, addr, slot = 0) {
+  const body = { jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [addr, { encoding: "base64", commitment: "finalized", ...slot ? { minContextSlot: slot } : {} }] };
+  let j = await D.post("https://" + HOSTS.solana, body);
   for (let i = 0; i < BEHIND_TRIES && j && j.error && +j.error.code === -32016; i++) {
     await D.wait(BEHIND_WAIT);
-    j = await D.post("https://" + HOSTS.solana, { jsonrpc: "2.0", id: 1, method, params });
+    j = await D.post("https://" + HOSTS.solana, body);
   }
   const v = j && j.result && j.result.value;
-  if (!v || v.amount == null || !(+v.decimals >= 0)) throw new Error(method + " refused");
-  return { b: BigInt(v.amount), dec: +v.decimals, slot: +(j.result.context && j.result.context.slot) || 0 };
+  if (!v || !TOKEN_PROGRAMS.includes(v.owner) || !Array.isArray(v.data) || v.data[1] !== "base64") throw new Error("getAccountInfo refused");
+  return { d: Buffer.from(v.data[0], "base64"), slot: +(j.result.context && j.result.context.slot) || 0 };
+}
+async function solMint(D, token) {
+  const { d, slot } = await solAccount(D, token);
+  if (!(d.length === 82 || d.length > 165 && d[165] === 1) || d[45] !== 1) throw new Error("not a mint");
+  return { b: d.readBigUInt64LE(36), dec: d[44], slot };
+}
+async function solBalance(D, addr, token, slot) {
+  const { d } = await solAccount(D, addr, slot);
+  if (!(d.length === 165 || d.length > 165 && d[165] === 2) || d.subarray(0, 32).toString("hex") !== b58(token)) throw new Error("not an account of this token");
+  return d.readBigUInt64LE(64);
 }
 async function readPart(D, p, { tronKey = "" } = {}) {
   if (p.chain === "solana") {
-    const s = await solCall(D, "getTokenSupply", [p.token, { commitment: "finalized" }]);
+    const s = await solMint(D, p.token);
     if (p.dec != null && s.dec !== p.dec) throw new Error("decimals changed");
     let less2 = 0;
-    for (const x of p.less || []) {
-      const b = await solCall(D, "getTokenAccountBalance", [x.addr, { commitment: "finalized", ...s.slot ? { minContextSlot: s.slot } : {} }]);
-      if (b.dec !== s.dec) throw new Error("decimals changed");
-      less2 += units(b.b, s.dec);
-    }
+    for (const x of p.less || []) less2 += units(await solBalance(D, x.addr, p.token, s.slot), s.dec);
     return { sup: units(s.b, s.dec), less: less2 };
   }
   if (p.chain === "tron") {
@@ -350,6 +367,7 @@ export {
   TIMEOUT,
   TRON_BACKUP,
   WINDOW,
+  b58,
   bandOf,
   callOk,
   cgSupply,

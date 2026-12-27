@@ -553,14 +553,16 @@ async function main() {
   const official = ca && ca.altcoin_index != null ? Math.round(+ca.altcoin_index) : null;
   if (official != null) log("alt season (CoinMarketCap):", official);
   let order = null, cmcList = [];
-  try {
-    cmcList = list500.length ? list500.slice(0, 200).map(oldShape) : await cmcListing(1, 200);
-  } catch (_) {
-  }
-  try {
-    order = await cmcTop100(all.concat(big), cmcList);
-  } catch (e) {
-    log("cmc top 100:", e.message);
+  if (MARKET_SRC === "cmc") {
+    try {
+      cmcList = list500.length ? list500.slice(0, 200).map(oldShape) : await cmcListing(1, 200);
+    } catch (_) {
+    }
+    try {
+      order = await cmcTop100(all.concat(big), cmcList);
+    } catch (e) {
+      log("cmc top 100:", e.message);
+    }
   }
   if (MARKET_SRC === "cg") {
     if (!(cgRun && cgRun.global) && old.global) snap.global = old.global;
@@ -693,7 +695,6 @@ async function whales(prev) {
   }
   return { t: (new Date()).toISOString(), src: "Hyperliquid", n, coins: out };
 }
-const capStep = (v) => v > 0 ? Math.round(Math.log10(v) * 2) : 0;
 async function links(top, stocks = [], metals = []) {
   const FILE_L = path.join(OUT, "links.json");
   let old = {};
@@ -701,26 +702,8 @@ async function links(top, stocks = [], metals = []) {
     old = JSON.parse(fs.readFileSync(FILE_L, "utf8"));
   } catch (_) {
   }
-  const out = { updated: (new Date()).toISOString(), cmc: old.cmc || {}, cmcDay: old.cmcDay || 0, ccStock: old.ccStock || {}, ccStockDay: old.ccStockDay || 0, metal: old.metal || {}, metalDay: old.metalDay || 0, metalTry: old.metalTry || {}, cc: old.cc || {}, fut: old.fut || [], ccDay: old.ccDay || 0, ccMiss: old.ccMiss || {} };
+  const out = { updated: (new Date()).toISOString(), cmc: {}, ccStock: old.ccStock || {}, ccStockDay: old.ccStockDay || 0, metal: old.metal || {}, metalDay: old.metalDay || 0, metalTry: old.metalTry || {}, cc: old.cc || {}, fut: old.fut || [], ccDay: old.ccDay || 0, ccMiss: old.ccMiss || {} };
   const CC_V = 2, today = Math.floor(Date.now() / 864e5), fullCc = out.ccDay !== today || old.ccV !== CC_V;
-  const cmc2 = {};
-  let got = 0;
-  if (out.cmcDay !== today) {
-    const list = await cmcListing(1, 5e3);
-    for (const c of list) {
-      const sym = String(c.symbol || "").toUpperCase(), slug = String(c.slug || "");
-      if (!sym || !/^[a-z0-9][a-z0-9-]{0,99}$/.test(slug)) continue;
-      const q = (c.quotes || []).find((x) => x.name === "USD") || (c.quotes || [])[0] || {};
-      (cmc2[sym] = cmc2[sym] || []).push([slug, c.name || "", capStep(+q.marketCap || 0)]);
-      got++;
-    }
-  }
-  if (got > 1e3) {
-    out.cmc = cmc2;
-    out.cmcDay = today;
-    log("links: CoinMarketCap", got);
-  } else if (out.cmcDay !== today) log("links: CoinMarketCap no answer, kept the last one");
-  for (const k in out.cmc) for (const x of out.cmc[k]) if (x[2] > 100) x[2] = capStep(x[2]);
   const known = (() => {
     try {
       const ctx = { window: {}, document: { getElementById: () => true, createElement: () => ({}), head: { appendChild() {

@@ -32,28 +32,28 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 
-<script src="samsam-lang.js?v=202612270635"></script>
-<script src="samsam-ar.js?v=202612270635"></script>
-<script src="samsam-ui.js?v=202612270635"></script>
-<script src="samsam-hints.js?v=202612270635"></script>
-<script src="samsam-arhints.js?v=202612270635"></script>
-<script src="samsam-vault.js?v=202612270635"></script>
-<script src="samsam-labels.js?v=202612270635"></script>
-<script src="samsam-sectors.js?v=202612270635"></script>
-<script src="samsam-taxonomy.js?v=202612270635"></script>
-<script src="samsam-coins.js?v=202612270635-l6e2883d0"></script>
-<script src="samsam-dropdown.js?v=202612270635"></script>
-<script src="samsam-add.js?v=202612270635"></script>
-<script src="samsam-chart.js?v=202612270635"></script>
-<script src="samsam-market.js?v=202612270635"></script>
-<script src="samsam-shapes.js?v=202612270635"></script>
-<script src="samsam-fngown.js?v=202612270635"></script>
-<script src="samsam-import.js?v=202612270635"></script>
-<script src="samsam-wallets.js?v=202612270635"></script>
-<script src="samsam-cex.js?v=202612270635"></script>
-<script src="samsam-cash.js?v=202612270635"></script>
-<script src="samsam-rewards.js?v=202612270635"></script>
-<script src="samsam-settings.js?v=202612270635"></script>
+<script src="samsam-lang.js?v=202612270805"></script>
+<script src="samsam-ar.js?v=202612270805"></script>
+<script src="samsam-ui.js?v=202612270805"></script>
+<script src="samsam-hints.js?v=202612270805"></script>
+<script src="samsam-arhints.js?v=202612270805"></script>
+<script src="samsam-vault.js?v=202612270805"></script>
+<script src="samsam-labels.js?v=202612270805"></script>
+<script src="samsam-sectors.js?v=202612270805"></script>
+<script src="samsam-taxonomy.js?v=202612270805"></script>
+<script src="samsam-coins.js?v=202612270805-l6e2883d0"></script>
+<script src="samsam-dropdown.js?v=202612270805"></script>
+<script src="samsam-add.js?v=202612270805"></script>
+<script src="samsam-chart.js?v=202612270805"></script>
+<script src="samsam-market.js?v=202612270805"></script>
+<script src="samsam-shapes.js?v=202612270805"></script>
+<script src="samsam-fngown.js?v=202612270805"></script>
+<script src="samsam-import.js?v=202612270805"></script>
+<script src="samsam-wallets.js?v=202612270805"></script>
+<script src="samsam-cex.js?v=202612270805"></script>
+<script src="samsam-cash.js?v=202612270805"></script>
+<script src="samsam-rewards.js?v=202612270805"></script>
+<script src="samsam-settings.js?v=202612270805"></script>
 
 
 
@@ -63,7 +63,7 @@
 
 <link rel="stylesheet" href="fonts/app.css">
 
-<link rel="stylesheet" href="samsam-home.css?v=202612270635">
+<link rel="stylesheet" href="samsam-home.css?v=202612270805">
 </head>
 <body>
 <div id="cpSplash" role="status" aria-live="polite" aria-label="Loading Cute Portfolio" style="position:fixed;inset:0;z-index:100200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0e1a;color:#e5e7eb;font-family:var(--cp-font);transition:opacity .35s ease,visibility .35s">
@@ -314,14 +314,14 @@
         <th class="num-r" data-sort="basePrice" onclick="sortTable('basePrice')"><span class="th-in"><span class="th-l th-2"><span data-label="AVG_BUY_PRICE">Avg. Buy Price</span><i class="th-sort" aria-hidden="true"></i></span><button type="button" class="cp-hint" data-hint="avgBuy" aria-label="About Avg. Buy Price"></button></span></th>
         <th class="num-r" data-sort="baseValue" onclick="sortTable('baseValue')"><span class="th-in"><span class="th-l th-2"><span data-label="COST_BASIS">Cost Basis</span><i class="th-sort" aria-hidden="true"></i></span><button type="button" class="cp-hint" data-hint="costBasis" aria-label="About Cost Basis"></button></span></th>
         <th class="num-r" data-sort="pnl" onclick="sortTable('pnl')"><span class="th-in"><span class="th-l th-2"><span>All Time Profit</span><i class="th-sort" aria-hidden="true"></i></span></span></th>
-        <th data-sort="action" onclick="sortTable('action')"><span class="th-in"><span class="th-l">Signal<i class="th-sort" aria-hidden="true"></i></span><button type="button" class="cp-hint" data-hint="signal" aria-label="About Signal"></button><button type="button" class="val-edit sg-edit" onclick="event.stopPropagation();openSignalEdit()" title="Change the Signal thresholds" aria-label="Change the Signal thresholds"></button></span></th>
+        <th data-sort="action" onclick="sortTable('action')"><span class="th-in"><span class="th-l">Price Check<i class="th-sort" aria-hidden="true"></i></span><button type="button" class="cp-hint" data-hint="signal" aria-label="About Price Check"></button><button type="button" class="val-edit sg-edit" onclick="event.stopPropagation();openSignalEdit()" title="Change the price check limits" aria-label="Change the price check limits"></button></span></th>
         <th><span class="th-in"><span class="th-l">Actions<i class="th-sort" aria-hidden="true"></i></span></span></th>
       </tr>
     </thead>
     <tbody id="tableBody"></tbody>
   </table>
 </div>
-<p class="sig-note no-print">Signals are reminders of your own rules — not financial advice.</p>
+<p class="sig-note no-print">The price check is a reminder of your own limits, not financial advice.</p>
 
 
 <svg id="donutChart" style="display:none"></svg>
@@ -378,11 +378,11 @@
 
 
 
-<script type="module" src="samsam-cloud.js?v=202612270635"></script>
-<script src="samsam-home.js?v=202612270635"></script>
-<script src="samsam-analysis.js?v=202612270635"></script>
-<script src="samsam-coinpage.js?v=202612270635"></script>
-<script src="samsam-hchart.js?v=202612270635"></script>
+<script type="module" src="samsam-cloud.js?v=202612270805"></script>
+<script src="samsam-home.js?v=202612270805"></script>
+<script src="samsam-analysis.js?v=202612270805"></script>
+<script src="samsam-coinpage.js?v=202612270805"></script>
+<script src="samsam-hchart.js?v=202612270805"></script>
 
 
 <div class="mini-bar" id="miniBar" aria-hidden="true">
@@ -407,18 +407,18 @@
 </div>
 <div class="bl-overlay" id="sgModal" role="dialog" aria-modal="true" aria-labelledby="sgTitle">
   <div class="bl-card">
-    <div class="bl-head"><span style="color:var(--accent)" data-ic="zap" data-ic-solo data-ic-size="22"></span><h3 id="sgTitle">Signal Thresholds</h3><button type="button" class="cp-hint" data-hint="signal"></button><button type="button" class="bl-x" onclick="closeSignalEdit()" aria-label="Close">×</button></div>
-    <p class="bl-lead">When a coin's price is below your Avg. Buy Price by these amounts, its Signal changes. Same on every page and device.</p>
-    <label class="bl-field"><span><span class="ss-dot" data-c="green"></span>Reinforce — when the price is this much below your Avg. Buy Price (or more)</span>
-      <span class="sg-num"><b aria-hidden="true">−</b><input type="text" inputmode="decimal" id="sgReinforce" placeholder="5" oninput="sgPreview()" autocomplete="off" aria-label="Reinforce: percent below your Avg. Buy Price"><i aria-hidden="true">%</i></span></label>
-    <label class="bl-field"><span><span class="ss-dot" data-c="red"></span>Sell / Convert to BTC — when it is more than this much below</span>
-      <span class="sg-num"><b aria-hidden="true">−</b><input type="text" inputmode="decimal" id="sgSell" placeholder="20" oninput="sgPreview()" autocomplete="off" aria-label="Sell / Convert: percent below your Avg. Buy Price"><i aria-hidden="true">%</i></span></label>
+    <div class="bl-head"><span style="color:var(--accent)" data-ic="zap" data-ic-solo data-ic-size="22"></span><h3 id="sgTitle">Price Check Limits</h3><button type="button" class="cp-hint" data-hint="signal"></button><button type="button" class="bl-x" onclick="closeSignalEdit()" aria-label="Close">×</button></div>
+    <p class="bl-lead">When a coin's price is below your Avg. Buy Price by these amounts, its price check changes. Same on every page and device.</p>
+    <label class="bl-field"><span><span class="ss-dot" data-c="amber"></span>Watch — when the price is this much below your Avg. Buy Price (or more)</span>
+      <span class="sg-num"><b aria-hidden="true">−</b><input type="text" inputmode="decimal" id="sgReinforce" placeholder="5" oninput="sgPreview()" autocomplete="off" aria-label="Watch: percent below your Avg. Buy Price"><i aria-hidden="true">%</i></span></label>
+    <label class="bl-field"><span><span class="ss-dot" data-c="red"></span>Review — when it is more than this much below</span>
+      <span class="sg-num"><b aria-hidden="true">−</b><input type="text" inputmode="decimal" id="sgSell" placeholder="20" oninput="sgPreview()" autocomplete="off" aria-label="Review: percent below your Avg. Buy Price"><i aria-hidden="true">%</i></span></label>
     <label class="sg-smart"><input type="checkbox" id="sgSmart" onchange="sgPreview()"><span><b><span data-ic="sparkles"></span>Smart check vs BTC</b>
-      <i>Also looks at the coin's last 30 and 90 days vs BTC: no Reinforce for a coin that keeps losing to BTC (15+ points behind on both), no Sell / Convert for one that is beating BTC on both — those stay Hold.</i></span></label>
-    <label class="sg-smart"><input type="checkbox" id="sgCalm" onchange="sgPreview()"><span><b><span data-ic="moon"></span>Calm mode — fewer Reinforce signals</b>
-      <i>Optional. Reinforce waits while the coin is still falling: down more than 5% over its last 7 days stays Hold until it steadies. Fewer signals and alerts; Sell / Convert does not change.</i></span></label>
+      <i>Also looks at the coin's last 30 and 90 days vs BTC. A coin below your Review limit that is ahead of BTC on both stays on Watch instead of Review. A coin that falls behind BTC keeps its word.</i></span></label>
+    <label class="sg-smart"><input type="checkbox" id="sgCalm" onchange="sgPreview()"><span><b><span data-ic="moon"></span>Calm mode — fewer alerts</b>
+      <i>Optional. A coin on Watch that is still falling, down more than 5% over its last 7 days, keeps its word, but its alert waits until it steadies. Review alerts never wait.</i></span></label>
     <div class="bl-prev" id="sgPrev" aria-live="polite"></div>
-    <p class="sig-note">Signals are reminders of your own rules — not financial advice.</p>
+    <p class="sig-note">The price check is a reminder of your own limits, not financial advice.</p>
     <div class="bl-acts"><button type="button" onclick="closeSignalEdit()">Cancel</button><button type="button" class="bl-save" id="sgSave" onclick="saveSignalEdit()">Save</button></div>
     <button type="button" class="bl-reset" id="sgReset" onclick="sgUseDefault()">Use the defaults (−5% / −20%)</button>
   </div>
@@ -426,12 +426,12 @@
 
 <div id="cpViews"></div>
 <style>#cpViews{position:fixed;left:0;right:0;top:0;bottom:calc(62px + env(safe-area-inset-bottom,0px));z-index:9000;visibility:hidden;pointer-events:none;background:#0a0e1a}#cpViews.on{visibility:visible;pointer-events:auto}#cpViews iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;background:transparent}#cpViews iframe.on{visibility:visible}[data-theme=light] #cpViews{background:#f8fafc}html.view-open,html.view-open body{overflow:hidden!important}@media (min-width: 1024px){#cpViews{bottom:0}}@media print{#cpViews{display:none!important}}</style>
-<script src="samsam-shell.js?v=202612270635"></script>
-<script src="samsam-edits.js?v=202612270635"></script>
+<script src="samsam-shell.js?v=202612270805"></script>
+<script src="samsam-edits.js?v=202612270805"></script>
 
 
 <div id="holdingsOverlay" style="display:none;position:fixed;inset:0;z-index:9999;flex-direction:column;overflow-y:auto;background:var(--bg)">
-  <link rel="stylesheet" href="samsam-holdings.css?v=202612270635">
+  <link rel="stylesheet" href="samsam-holdings.css?v=202612270805">
 
   
   <header class="cp-head hov-navbar">

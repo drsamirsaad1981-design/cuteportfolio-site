@@ -6,7 +6,7 @@ function cmcRow(c, appId) {
   return { id: appId || "cmc-" + c.id, cmc: c.id, slug: /^[a-z0-9][a-z0-9-]{0,99}$/.test(String(c.slug || "")) ? c.slug : void 0, sym: String(c.symbol || "").toUpperCase(), name: c.name || "", img: CMC_LOGO(c.id), rank: c.cmc_rank || null, price: +q.price || 0, mcap: +q.market_cap || 0, vol: +q.volume_24h || 0, ch24: q.percent_change_24h != null ? +q.percent_change_24h : null, ch7: q.percent_change_7d != null ? +q.percent_change_7d : null, ch30: q.percent_change_30d != null ? +q.percent_change_30d : null, spark: [], spark24: [] };
 }
 const STOCK_TAG = /^(tokenized-stock|tokenized-etfs|bstocks|xstocks-ecosystem|ondo-stocks-ecosystem|rtokens|robinhood-stock)$/;
-const STOCK_NAME = /\btokenized\s+(b?stocks?|etfs?)\b|\btokenized\s+assets\s*\(ondo\)|\bpre-ipo\s+stock\b|\(xstock\)/i;
+const STOCK_NAME = /\btokenized\s+(b?stocks?|etfs?)\b|\btokenized\s+assets\s*\(ondo\)|\(ondo\s+tokenized\)|^ondo\s.*\b(portfolio|powered\s+by\s+blackrock)\b|\bpre-ipo\s+stock\b|\(xstock\)/i;
 function isTokenStock(c, byName) {
   const tags = (c && c.tags || []).map((t) => String(t && (t.slug || t) || "").toLowerCase());
   const nm = c && c.name || "";

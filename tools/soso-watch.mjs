@@ -98,15 +98,17 @@ async function run({ outDir, st, now = Date.now(), cg, soso, visible = () => tru
     next.leftMonth = dayOf(now).slice(0, 7);
   }
   const symOf = Object.fromEntries(rows.map((x) => [x.id, x.sym]));
+  const inside = Object.keys(r.seen).filter((id) => r.seen[id] === 0).map((id) => symOf[id]).filter(Boolean);
   if (what === "full") {
     next.day = dayOf(now);
     next.wait = waiting(r.seen, now) || void 0;
     log(`soso watch: ${r.read} coins read, ${Object.keys(next.wait && next.wait.s || {}).length} to look at again`);
-    if (!next.wait) next.file = { src: "cg", fetchedAt: now, day: next.day, n: r.read, out: [] };
+    if (!next.wait) next.file = { src: "cg", fetchedAt: now, day: next.day, n: r.read, out: [], ok: inside };
+    else next.wait.ok = inside;
   } else {
     const yes = confirmed(st.wait, r.seen);
     log(`soso watch: second look, ${yes.length} still outside`);
-    next.file = { src: "cg", fetchedAt: now, day: st.day, n: Object.keys(st.wait.s).length, out: yes.map((id) => symOf[id]).filter(Boolean), gap: Object.fromEntries(yes.filter((id) => symOf[id]).map((id) => [symOf[id], +(r.gap[id] * 100).toFixed(2)])) };
+    next.file = { src: "cg", fetchedAt: now, day: st.day, n: Object.keys(st.wait.s).length, out: yes.map((id) => symOf[id]).filter(Boolean), gap: Object.fromEntries(yes.filter((id) => symOf[id]).map((id) => [symOf[id], +(r.gap[id] * 100).toFixed(2)])), ok: [...st.wait.ok || [], ...inside] };
   }
   if (next.file && outDir) {
     fs.mkdirSync(outDir, { recursive: true });

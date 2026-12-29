@@ -181,7 +181,7 @@ function altWanted(cands, charts, today, n = ALT_N) {
   }
   return out;
 }
-const NOT_USD = /\b(eur|euro|gbp|pound|chf|franc|jpy|yen|aud|cad|sgd|try|lira|brl|real|mxn|peso|idr|rupiah|krw|won|cny|cnh|yuan|hkd|php|thb|zar|ngn|inr|rupee|xau|xag|gold|silver)\b|^(eur|gbp|chf|jpy|sgd|aud|cad|try|brl|mxn|idr|krw|cnh|xsgd|xchf|xidr|xau|xag)/i;
+const NOT_USD = /\b(eur|euro|gbp|pound|chf|franc|jpy|yen|aud|cad|sgd|try|lira|brl|real|mxn|peso|idr|rupiah|krw|won|cny|cnh|yuan|hkd|php|thb|zar|ngn|naira|inr|rupee|som|kgs|tenge|kzt|rub|ruble|kes|shilling|ghs|cedi|aed|dirham|myr|ringgit|vnd|dong|xau|xag|gold|silver)\b|^(eur|gbp|chf|jpy|sgd|aud|cad|try|brl|mxn|idr|krw|cnh|cngn|xsgd|xchf|xidr|xau|xag)/i;
 function usdPegs(list) {
   return (Array.isArray(list) ? list : []).filter((c) => c && c.id && !NOT_USD.test(String(c.symbol || "")) && !NOT_USD.test(String(c.name || "")) && +c.circulating_supply > 0).map((c) => ({ id: String(c.id), sym: String(c.symbol || "").toUpperCase().slice(0, 12), name: String(c.name || c.symbol || "").slice(0, 40), circ: Math.round(+c.circulating_supply), price: +c.current_price > 0 ? +(+c.current_price).toFixed(4) : null, mcap: +c.market_cap || 0 })).sort((a, b) => b.circ - a.circ);
 }
@@ -204,12 +204,23 @@ function stablesFromCg({ list, charts, today, nowMs, own = null, chain = null })
   for (const x of list) {
     if (!outside(x.price)) continue;
     let first = today;
-    for (let d = today - 1; d >= today - 40 && outside(endP(x, d)); d--) first = d;
+    for (let d = today - 1; d >= today - 40; d--) {
+      const v = endP(x, d);
+      if (v == null) continue;
+      if (!outside(v)) break;
+      first = d;
+    }
     low[x.id] = iso(first);
   }
   const gone = list.filter((x) => low[x.id] && low[x.id] < day0), kept = list.filter((x) => !(low[x.id] && low[x.id] < day0));
   const sumNow = kept.reduce((a, x) => a + x.circ, 0);
   const sane = (v, x) => +v > 0 && +v <= Math.max(10 * x.circ, 1e9) ? +v : 0;
+  const had = (x, d) => {
+    const c = charts[x.id] && charts[x.id].c;
+    if (!c) return false;
+    for (let k = d; k >= today - 45; k--) if (c[k] > 0) return true;
+    return false;
+  };
   const dayTotal = (d) => {
     if (d === today) return sumNow > 0 ? Math.round(sumNow) : null;
     let s = 0, unknown = 0;
@@ -221,7 +232,7 @@ function stablesFromCg({ list, charts, today, nowMs, own = null, chain = null })
       }
       const ok = sane(v, x);
       if (ok > 0) s += ok;
-      else if (v > 0) unknown += x.circ;
+      else if (v > 0 || had(x, d)) unknown += x.circ;
     }
     return s > 0 && unknown < sumNow * 0.01 ? Math.round(s) : null;
   };

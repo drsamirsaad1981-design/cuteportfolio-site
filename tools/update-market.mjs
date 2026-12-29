@@ -337,7 +337,7 @@ async function main() {
     const okAt = P0.mc ? Date.parse(P0.mc) : 0, tryAt = P0.mcTry ? Date.parse(P0.mcTry) : 0;
     let mc = null;
     const mcUse = SP.mcUsed(P0.mcUse, nowMs2);
-    if ((kept.reset || nowMs2 - okAt >= SP.mcGap(mcUse, nowMs2)) && nowMs2 - tryAt >= 36e5) {
+    if ((kept.reset || nowMs2 - okAt >= SP.mcGap(mcUse, nowMs2)) && nowMs2 - tryAt >= 36e5 && mcUse.n < SP.MC_STOP) {
       mc = await SP.metalCharts(process.env.METALCHARTS_KEY);
       if (process.env.METALCHARTS_KEY) mcUse.n += 1;
       if (mc.by) {

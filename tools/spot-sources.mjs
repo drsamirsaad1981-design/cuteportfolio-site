@@ -4,7 +4,7 @@ const XA_HOSTS = (process.env.XA_API || "https://cdn.jsdelivr.net/npm/@fawazahme
 const ECB = process.env.ECB_API || "https://data-api.ecb.europa.eu/service/data/EXR";
 const MC_CREDIT = "https://metalcharts.org/?via=7c77b34e1c";
 const MC_EVERY = 4.5 * 36e5 - 10 * 6e4;
-const MC_MONTH = 195, MC_GAP_MAX = 10 * 36e5;
+const MC_MONTH = 195, MC_GAP_MAX = 10 * 36e5, MC_STOP = 199;
 function mcUsed(use, now) {
   const d = new Date(now), m = d.toISOString().slice(0, 7), t0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
   if (use && use.m === m && use.n >= 0) return { m, n: +use.n };
@@ -142,6 +142,7 @@ export {
   MC_EVERY,
   MC_GAP_MAX,
   MC_MONTH,
+  MC_STOP,
   MC_SYM,
   METALS_FIX,
   SAR_PEG,

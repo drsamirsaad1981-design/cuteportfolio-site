@@ -33,7 +33,7 @@ env:
   MARKET_SRC: ${{ vars.MARKET_SRC == 'cg' && 'cg' || 'cmc' }}
   # what is kept between runs: tools/state-files.mjs picks from it — with MARKET_SRC=cg NO CoinGecko row or number is kept
   # (CoinGecko's lists come back from the Worker each run; the CoinMarketCap path's memories and p/ are neither restored nor saved)
-  STATE: cg-daily-mark.json stables-chain-state.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
+  STATE: cg-daily-mark.json stables-chain-state.json soso-watch-state.json out/m/cg-state.json out/m/market.json out/m/top500.json out/m/etf.json out/m/macro.json out/m/alt.json out/m/btcday.json out/m/rainbow.json out/m/spark.json out/m/hist.json out/m/caps.json out/m/stables.json out/p .snap-pushed.json
   STATE_EXTRA: out/m/fundhist.json out/m/fngclose.json out/m/fngown.json out/m/fundstate.json
 jobs:
   update:
@@ -106,6 +106,16 @@ jobs:
           # the stablecoins' own contracts (tools/stables-chain.mjs, PublicNode; TronGrid only as Tron's backup — its key optional)
           CHAIN_STATE: stables-chain-state.json
           TRONGRID_API_KEY: ${{ secrets.TRONGRID_API_KEY }}
+      # 👀 once a day the 100 biggest coins' prices are held against a second source (tools/soso-watch.mjs): silent, the owner's alone
+      - name: Prices held against a second source
+        if: env.MARKET_SRC == 'cg'
+        run: node tools/soso-watch.mjs out-watch 2>&1 | sed -E "$MASK"
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+          SOSO_API_KEY: ${{ secrets.SOSO_API_KEY }}
+          SOSO_WATCH_STATE: soso-watch-state.json
       # the daily BTC funding history and what is derived from it (tools/fng-own.mjs): run last before Save, within its own
       # 2-min budget. (The one-time backfill and a repair by hand are not part of this job.)
       - name: Daily BTC funding history

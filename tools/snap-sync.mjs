@@ -182,10 +182,11 @@ async function pushShadow(dir, { token, fetchFn = fetch, log = console.log } = {
 }
 const DAILY = ["cg-alt.json", "cg-season.json", "cg-stables.json", "cg-stocks.json", "cg-close.json", "cg-vol.json"];
 const CHAIN_FILE = "stables-chain.json";
+const WATCH_FILE = "soso-watch.json";
 async function pushDaily(dir, files = DAILY, { token, fetchFn = fetch, log = console.log } = {}) {
   const sent = {};
   for (const f of files) {
-    if (!DAILY.includes(f) && f !== CHAIN_FILE) {
+    if (!DAILY.includes(f) && f !== CHAIN_FILE && f !== WATCH_FILE) {
       log(`push ${f}: not a daily file`);
       continue;
     }
@@ -325,6 +326,7 @@ export {
   SHADOW,
   SNAP_FILES,
   STORE_FIRST,
+  WATCH_FILE,
   WORKER,
   alerts,
   bundleP,

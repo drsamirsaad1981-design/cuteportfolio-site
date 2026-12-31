@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="cp-desk" lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src https://identitytoolkit.googleapis.com; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Cute Portfolio</title>
+
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=2">
+<link rel="stylesheet" href="/fonts/app.css">
+<link rel="stylesheet" href="/samsam-desk.css">
+<script src="samsam-confirm.js?v=202612311730"></script>
+<style>:root{--bg:#0a0e1a;--card:rgba(255,255,255,.04);--line:rgba(229,231,235,.1);--ink:#e5e7eb;--ink2:#9ca3af;--acc:#a78bfa;--acc-ink:#0a0e1a}[data-theme=light]{--bg:#f8fafc;--card:#ffffff;--line:rgba(15,23,42,.1);--ink:#0f172a;--ink2:#475569;--acc:#6d28d9;--acc-ink:#ffffff}*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg);color:var(--ink);font-family:var(--cp-font);line-height:1.5}.nf{width:100%;max-width:calc(420 * var(--u, 1px));text-align:center;padding:calc(32 * var(--u, 1px)) calc(24 * var(--u, 1px));border:1px solid var(--line);border-radius:16px;background:var(--card)}.nf-brand{display:inline-flex;align-items:center;gap:8px;min-height:32px;direction:ltr;color:var(--ink);text-decoration:none;font-weight:600;font-size:var(--fs-16)}.nf-brand img{width:28px;height:28px}p{margin:24px 0;font-size:var(--fs-18);outline:none}#err{margin:16px 0 0;min-height:0;font-size:var(--fs-14);color:var(--ink2)}#err:empty{display:none}.nf-go{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}.nf-go a,.nf-go button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:10px;font-size:var(--fs-15);font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:none;font-family:inherit;cursor:pointer}.nf-go .nf-main{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}.nf-go a:focus-visible,.nf-go button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.nf-go button[disabled]{opacity:.6;cursor:default}[hidden]{display:none!important}</style>
+</head>
+<body>
+<main class="nf">
+  <a class="nf-brand" href="/" aria-label="Cute Portfolio"><img src="/logo-mark.svg" alt="" width="28" height="28">Cute Portfolio</a>
+  <p id="say" tabindex="-1" aria-live="polite"></p>
+  <div class="nf-go"><button class="nf-main" id="go" type="button" hidden></button><a class="nf-main" id="open" href="/" hidden></a></div>
+  <p id="err" role="alert"></p>
+</main>
+</body>
+</html>

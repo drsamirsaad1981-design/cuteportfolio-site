@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.cuteportfolio.app",
+      "sha256_cert_fingerprints": ["07:4C:55:E9:24:7B:69:07:0E:B3:92:C5:BA:78:A2:0E:29:A1:D3:CD:EA:22:64:10:59:4E:32:6F:82:47:01:9B"]
+    }
+  }
+]
